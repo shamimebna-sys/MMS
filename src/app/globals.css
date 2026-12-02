@@ -92,7 +92,7 @@ body {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.grid > * {
+.grid>* {
   min-width: 0;
 }
 
@@ -114,6 +114,7 @@ textarea.control {
 }
 
 @media (max-width: 767px) {
+
   .control,
   input,
   select,
@@ -233,19 +234,19 @@ summary:focus-visible {
 }
 
 /* ── Nav group details ───────────────────────────────── */
-details.nav-group > summary {
+details.nav-group>summary {
   list-style: none;
 }
 
-details.nav-group > summary::-webkit-details-marker {
+details.nav-group>summary::-webkit-details-marker {
   display: none;
 }
 
-details.nav-group > summary .nav-chevron {
+details.nav-group>summary .nav-chevron {
   transition: transform 0.2s ease;
 }
 
-details.nav-group[open] > summary .nav-chevron {
+details.nav-group[open]>summary .nav-chevron {
   transform: rotate(180deg);
 }
 
@@ -702,15 +703,97 @@ select.listing-field {
   color: var(--listing-heading);
 }
 
-.listing-icon-btn-danger:hover {
+.listing-icon-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, currentColor 45%, transparent);
+  outline-offset: 2px;
+}
+
+.listing-icon-btn:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.listing-icon-btn-view,
+.listing-btn-view {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.listing-icon-btn-view:hover,
+.listing-btn-view:hover {
+  border-color: #86efac;
+  background: #dcfce7;
+  color: #166534;
+}
+
+.dark .listing-icon-btn-view,
+.dark .listing-btn-view {
+  border-color: rgb(22 101 52 / 0.65);
+  background: rgb(20 83 45 / 0.28);
+  color: #4ade80;
+}
+
+.dark .listing-icon-btn-view:hover,
+.dark .listing-btn-view:hover {
+  border-color: rgb(34 197 94 / 0.65);
+  background: rgb(20 83 45 / 0.45);
+  color: #86efac;
+}
+
+.listing-icon-btn-edit,
+.listing-btn-edit {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.listing-icon-btn-edit:hover,
+.listing-btn-edit:hover {
+  border-color: #93c5fd;
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.dark .listing-icon-btn-edit,
+.dark .listing-btn-edit {
+  border-color: rgb(30 64 175 / 0.65);
+  background: rgb(30 58 138 / 0.28);
+  color: #60a5fa;
+}
+
+.dark .listing-icon-btn-edit:hover,
+.dark .listing-btn-edit:hover {
+  border-color: rgb(59 130 246 / 0.65);
+  background: rgb(30 58 138 / 0.45);
+  color: #93c5fd;
+}
+
+.listing-icon-btn-danger,
+.listing-btn-danger {
   border-color: #fecaca;
   background: #fef2f2;
   color: #dc2626;
 }
 
-.dark .listing-icon-btn-danger:hover {
-  border-color: rgb(127 29 29);
-  background: rgb(127 29 29 / 0.35);
+.listing-icon-btn-danger:hover,
+.listing-btn-danger:hover {
+  border-color: #fca5a5;
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.dark .listing-icon-btn-danger,
+.dark .listing-btn-danger {
+  border-color: rgb(153 27 27 / 0.65);
+  background: rgb(127 29 29 / 0.28);
+  color: #f87171;
+}
+
+.dark .listing-icon-btn-danger:hover,
+.dark .listing-btn-danger:hover {
+  border-color: rgb(239 68 68 / 0.65);
+  background: rgb(127 29 29 / 0.45);
   color: #fca5a5;
 }
 
@@ -754,6 +837,7 @@ select.listing-field {
 }
 
 @media (max-width: 640px) {
+
   .listing-search,
   .listing-select {
     flex: 1 1 100%;
@@ -887,7 +971,7 @@ form.record-card .record-card-body {
   }
 }
 
-.record-section + .record-section {
+.record-section+.record-section {
   margin-top: 1.25rem;
   border-top: 1px solid var(--rc-line);
   padding-top: 1.25rem;
@@ -980,6 +1064,13 @@ form.record-card .record-card-body {
   background: var(--rc-card);
   color: var(--rc-heading);
   font-size: 0.8125rem;
+}
+
+.record-canvas .control.employee-code-auto,
+.erp-modal .control.employee-code-auto,
+.form-modal .control.employee-code-auto {
+  background: var(--rc-soft);
+  cursor: default;
 }
 
 .record-canvas textarea.control,
@@ -1127,6 +1218,7 @@ form.record-card .record-card-body {
 }
 
 @media (max-width: 640px) {
+
   .record-footer .listing-btn,
   .record-footer .record-save {
     width: 100%;
@@ -1362,7 +1454,7 @@ form.record-card .record-card-body {
   padding: 0 0.95rem 0.95rem;
 }
 
-.candidate-create .record-section + .record-section {
+.candidate-create .record-section+.record-section {
   margin-top: 0.9rem;
   border-top: 3px solid var(--section-accent);
   padding-top: 0;
@@ -1611,4 +1703,1326 @@ form.record-card .record-card-body {
 
 .dark .candidate-create .candidate-drop:hover {
   background: color-mix(in srgb, var(--section-accent) 16%, #111827);
+}
+
+/* Shared Add/Create form. Employee code styling stays on the generated code field. */
+.form-modal.create-form {
+  width: min(74rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 1.5rem);
+  border: 1px solid rgb(255 255 255 / 0.72);
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(15 23 42 / 0.05),
+    0 24px 64px rgb(15 23 42 / 0.2);
+}
+
+.form-modal.create-form .form-modal-header,
+.form-modal.create-form .form-modal-footer,
+.record-card.create-form .record-footer {
+  background: #fff;
+}
+
+.form-modal.create-form .form-modal-header {
+  position: relative;
+  padding: 1.15rem 1.45rem 1rem;
+  border-bottom: 1px solid #e7edf4;
+}
+
+.form-modal.create-form .form-modal-header::before {
+  content: "";
+  position: absolute;
+  top: 1rem;
+  bottom: 1rem;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, #4338ca 0%, #0e7490 100%);
+}
+
+.form-modal.create-form .form-modal-title {
+  font-size: 1.125rem;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  color: #0f172a;
+}
+
+.form-modal.create-form .form-modal-copy {
+  margin-top: 0.2rem;
+  color: #64748b;
+}
+
+.form-modal.create-form .form-modal-body,
+.record-card.create-form .record-card-body {
+  background:
+    radial-gradient(880px 240px at 0% 0%, rgb(67 56 202 / 0.08), transparent 58%),
+    radial-gradient(720px 220px at 100% 0%, rgb(14 116 144 / 0.07), transparent 52%),
+    #e9eef5;
+  padding: 1rem 1.15rem 1.25rem;
+}
+
+.form-modal.create-form .form-modal-footer {
+  border-top: 1px solid #e7edf4;
+  padding: 0.8rem 1.45rem;
+  box-shadow: 0 -12px 28px rgb(15 23 42 / 0.04);
+}
+
+.create-form .record-section {
+  --section-accent: #4338ca;
+  --section-ink: #312e81;
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid rgb(15 23 42 / 0.06);
+  border-radius: 0.9rem;
+  background: #fff;
+  padding: 0 1rem 1rem;
+  box-shadow:
+    inset 3px 0 0 var(--section-accent),
+    0 1px 2px rgb(15 23 42 / 0.04),
+    0 14px 34px rgb(15 23 42 / 0.05);
+}
+
+.create-form .record-section+.record-section {
+  margin-top: 0.8rem;
+  border-top: 1px solid rgb(15 23 42 / 0.06);
+  padding-top: 0;
+}
+
+.create-form .record-section[data-accent="basic"] {
+  --section-accent: #4338ca;
+  --section-ink: #312e81;
+}
+
+.create-form .record-section[data-accent="contact"] {
+  --section-accent: #c2410c;
+  --section-ink: #9a3412;
+}
+
+.create-form .record-section[data-accent="identity"] {
+  --section-accent: #0f766e;
+  --section-ink: #115e59;
+}
+
+.create-form .record-section[data-accent="documents"] {
+  --section-accent: #6d28d9;
+  --section-ink: #5b21b6;
+}
+
+.create-form .record-section[data-accent="details"] {
+  --section-accent: #334155;
+  --section-ink: #1e293b;
+}
+
+.create-form .record-section[data-accent="address"] {
+  --section-accent: #0e7490;
+  --section-ink: #155e75;
+}
+
+.create-form .record-section[data-accent="status"] {
+  --section-accent: #047857;
+  --section-ink: #064e3b;
+}
+
+.create-form .record-section[data-accent="identification"],
+.create-form .record-section[data-accent="personal"] {
+  --section-accent: #0f766e;
+  --section-ink: #115e59;
+}
+
+.create-form .record-section[data-accent="relations"],
+.create-form .record-section[data-accent="related"] {
+  --section-accent: #c2410c;
+  --section-ink: #9a3412;
+}
+
+.create-form .record-section[data-accent="specifications"],
+.create-form .record-section[data-accent="experience"],
+.create-form .record-section[data-accent="other"] {
+  --section-accent: #334155;
+  --section-ink: #1e293b;
+}
+
+.create-form .record-section[data-accent="access"],
+.create-form .record-section[data-accent="account"],
+.create-form .record-section[data-accent="profile"],
+.create-form .record-section[data-accent="payment"],
+.create-form .record-section[data-accent="bank"] {
+  --section-accent: #4338ca;
+  --section-ink: #312e81;
+}
+
+.create-form .record-section[data-accent="notes"],
+.create-form .record-section[data-accent="documentation"] {
+  --section-accent: #6d28d9;
+  --section-ink: #5b21b6;
+}
+
+.create-form .record-section[data-accent="physical"] {
+  --section-accent: #0e7490;
+  --section-ink: #155e75;
+}
+
+.create-form .record-section-heading {
+  gap: 0.65rem;
+  margin: 0 -1rem 0.15rem;
+  padding: 0.72rem 1rem 0.68rem 0.85rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--section-accent) 14%, #e8edf3);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--section-accent) 12%, white) 0%, color-mix(in srgb, var(--section-accent) 4%, white) 46%, #fff 100%);
+}
+
+.create-form .record-section-icon {
+  width: 1.9rem;
+  height: 1.9rem;
+  border: 0;
+  border-radius: 0.55rem;
+  background: #fff;
+  color: var(--section-accent);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--section-accent) 22%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--section-accent) 28%, white);
+}
+
+.create-form .record-section-heading .record-section-title {
+  font-size: 0.92rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--section-ink);
+}
+
+.create-form .record-section-copy {
+  margin: 0.55rem 0 0.85rem 2.55rem;
+  max-width: 38rem;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.create-form .record-label {
+  margin-bottom: 0.38rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.012em;
+  color: #475569;
+}
+
+.create-form .record-label:has(.record-required) {
+  color: #0f172a;
+}
+
+.create-form .record-required {
+  color: #dc2626;
+  font-weight: 700;
+}
+
+.create-form .record-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem 0.95rem;
+}
+
+@media (min-width: 720px) {
+  .create-form .record-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1100px) {
+  .create-form .record-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.form-modal.create-form .control,
+.record-card.create-form .control {
+  height: 2.5rem;
+  border: 1px solid #dbe3ec;
+  border-radius: 0.65rem;
+  background-color: #fbfcfe;
+  color: #0f172a;
+  box-shadow: inset 0 1px 0 #fff, 0 1px 1px rgb(15 23 42 / 0.03);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.form-modal.create-form textarea.control,
+.record-card.create-form textarea.control {
+  height: auto;
+  min-height: 5.25rem;
+  padding-top: 0.55rem;
+  line-height: 1.45;
+}
+
+.form-modal.create-form .control::placeholder,
+.record-card.create-form .control::placeholder {
+  color: #94a3b8;
+  opacity: 1;
+}
+
+.form-modal.create-form .control:hover,
+.record-card.create-form .control:hover {
+  border-color: #c3ceda;
+  background-color: #fff;
+}
+
+.create-form .record-section .control:focus {
+  border-color: var(--section-accent);
+  background-color: #fff;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--section-accent) 18%, transparent);
+  outline: none;
+}
+
+.create-form .employee-code-field {
+  position: relative;
+}
+
+.form-modal.create-form .control.employee-code-generated,
+.record-card.create-form .control.employee-code-generated {
+  padding-right: 4.1rem;
+  border: 1px dashed #a5b4fc;
+  background-color: #f5f7ff;
+  color: #3730a3;
+  font-weight: 650;
+  letter-spacing: 0.2em;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 3px 0 0 #4338ca;
+  cursor: default;
+}
+
+.form-modal.create-form .control.employee-code-generated:hover,
+.form-modal.create-form .control.employee-code-generated:focus,
+.record-card.create-form .control.employee-code-generated:hover,
+.record-card.create-form .control.employee-code-generated:focus {
+  border-color: #a5b4fc;
+  background-color: #f5f7ff;
+  box-shadow: inset 3px 0 0 #4338ca;
+}
+
+.create-form .employee-code-mark {
+  position: absolute;
+  top: 50%;
+  right: 0.45rem;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 999px;
+  background: #4338ca;
+  padding: 0.14rem 0.48rem;
+  color: #fff;
+  font-size: 0.625rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.create-form .create-drop {
+  display: flex;
+  min-height: 5.35rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  padding: 0.7rem 0.65rem;
+  text-align: center;
+  border: 1.5px dashed color-mix(in srgb, var(--section-accent) 45%, #cbd5e1);
+  border-radius: 0.75rem;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--section-accent) 8%, white), #fff 72%);
+  box-shadow: inset 0 1px 0 #fff;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.create-form .create-drop:hover,
+.create-form .create-drop:focus-within {
+  border-color: var(--section-accent);
+  background: color-mix(in srgb, var(--section-accent) 10%, white);
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--section-accent) 14%, transparent);
+}
+
+.create-form .create-drop-mark {
+  display: grid;
+  width: 1.85rem;
+  height: 1.85rem;
+  place-items: center;
+  border-radius: 0.55rem;
+  background: #fff;
+  color: var(--section-accent);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--section-accent) 22%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--section-accent) 24%, white);
+}
+
+.create-form .create-drop input[type="file"] {
+  max-width: 100%;
+  color: #475569;
+  font-size: 0.75rem;
+}
+
+.create-form .create-drop input[type="file"]::file-selector-button {
+  margin-right: 0.45rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: var(--section-accent);
+  padding: 0.28rem 0.55rem;
+  color: #fff;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.create-form .create-drop-note {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.6875rem;
+  line-height: 1.3;
+}
+
+.create-form .create-avatar {
+  border: 1.5px dashed color-mix(in srgb, var(--section-accent, #4338ca) 45%, #cbd5e1);
+  border-radius: 0.75rem;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--section-accent, #4338ca) 8%, white), #fff 72%);
+  box-shadow: inset 0 1px 0 #fff;
+}
+
+.create-form .record-save {
+  min-width: 6.5rem;
+  border-radius: 0.65rem;
+  background: #dc2626;
+  box-shadow: 0 1px 2px rgb(220 38 38 / 0.28), 0 8px 16px rgb(220 38 38 / 0.18);
+}
+
+.create-form .record-save:hover {
+  background: #b91c1c;
+}
+
+.form-modal.create-form .form-modal-footer .listing-btn,
+.record-card.create-form .record-footer .listing-btn {
+  border-color: #dbe3ec;
+  border-radius: 0.65rem;
+  background: #fff;
+  color: #334155;
+  box-shadow: 0 1px 1px rgb(15 23 42 / 0.03);
+}
+
+.form-modal.create-form .form-modal-footer .listing-btn:hover,
+.record-card.create-form .record-footer .listing-btn:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+@media (max-width: 640px) {
+  .form-modal.create-form {
+    width: 100%;
+    border-radius: 0.75rem;
+  }
+
+  .form-modal.create-form .form-modal-header,
+  .form-modal.create-form .form-modal-body,
+  .form-modal.create-form .form-modal-footer {
+    padding-right: 1rem;
+    padding-left: 1rem;
+  }
+
+  .create-form .record-section-copy {
+    margin-left: 0;
+  }
+}
+
+.dark .form-modal.create-form,
+.dark .form-modal.create-form .form-modal-header,
+.dark .form-modal.create-form .form-modal-footer,
+.dark .record-card.create-form,
+.dark .record-card.create-form .record-footer,
+.dark .create-form .create-drop {
+  background: #111827;
+  color: #f8fafc;
+}
+
+.dark .create-form .employee-code-mark {
+  background: #4338ca;
+  color: #fff;
+}
+
+.dark .form-modal.create-form .control,
+.dark .record-card.create-form .control {
+  background-color: #111827;
+  color: #f8fafc;
+}
+
+.dark .form-modal.create-form .form-modal-body,
+.dark .record-card.create-form .record-card-body {
+  background: #0b1220;
+}
+
+.dark .create-form .record-section {
+  background: #111827;
+  border-color: #1f2937;
+}
+
+.dark .create-form .record-section-heading {
+  background: linear-gradient(100deg, color-mix(in srgb, var(--section-accent) 30%, #111827) 0%, #111827 78%);
+  border-bottom-color: #1f2937;
+}
+
+.dark .form-modal.create-form .form-modal-title,
+.dark .create-form .record-section-heading .record-section-title,
+.dark .create-form .record-label:has(.record-required) {
+  color: #f8fafc;
+}
+
+.dark .form-modal.create-form .form-modal-copy,
+.dark .create-form .record-section-copy,
+.dark .create-form .record-label {
+  color: #94a3b8;
+}
+
+.dark .create-form .record-section+.record-section,
+.dark .form-modal.create-form .form-modal-header,
+.dark .form-modal.create-form .form-modal-footer {
+  border-color: #1f2937;
+}
+
+.dark .create-form .record-section-icon,
+.dark .create-form .create-drop-mark {
+  background: #0b1220;
+  color: var(--section-accent);
+}
+
+.dark .form-modal.create-form .control,
+.dark .record-card.create-form .control,
+.dark .create-form .create-drop,
+.dark .create-form .employee-code-mark {
+  border-color: #334155;
+}
+
+.dark .form-modal.create-form .control.employee-code-generated,
+.dark .record-card.create-form .control.employee-code-generated {
+  background-color: #0f172a;
+  color: #c7d2fe;
+  border-color: #4338ca;
+}
+
+.dark .create-form .create-drop:hover,
+.dark .create-form .create-drop:focus-within {
+  background: color-mix(in srgb, var(--section-accent) 16%, #111827);
+}
+
+/* Executive enterprise upgrade scoped strictly to Add Employee modal/form */
+@keyframes employeeModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.form-modal-overlay:has(+ .form-modal-backdrop .employee-create) {
+  background: rgb(2 6 23 / 0.6);
+  backdrop-filter: blur(6px);
+}
+
+.form-modal.create-form.employee-create {
+  border: 1px solid rgb(203 213 225 / 0.85);
+  border-radius: 1rem;
+  background: #ffffff;
+  box-shadow:
+    0 28px 60px -15px rgb(15 23 42 / 0.32),
+    0 0 0 1px rgb(99 102 241 / 0.08);
+  animation: employeeModalIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .form-modal.create-form.employee-create {
+    animation: none;
+  }
+}
+
+.form-modal.create-form.employee-create .form-modal-header {
+  position: relative;
+  padding: 1.25rem 1.5rem 1.1rem;
+  border-bottom: 1px solid #e2e8f0;
+  background: linear-gradient(120deg, #ffffff 0%, #f8fafc 58%, rgb(238 242 255 / 0.7) 100%);
+}
+
+.form-modal.create-form.employee-create .form-modal-header::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #4338ca 0%, #2563eb 38%, #d97706 72%, #0d9488 100%);
+}
+
+.form-modal.create-form.employee-create .form-modal-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: #0f172a;
+}
+
+.form-modal.create-form.employee-create .form-modal-copy {
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+  color: #475569;
+}
+
+.form-modal.create-form.employee-create .form-modal-close {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  color: #64748b;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.form-modal.create-form.employee-create .form-modal-close:hover {
+  border-color: #e2e8f0;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.form-modal.create-form.employee-create .form-modal-body,
+.record-card.create-form.employee-create .record-card-body {
+  background:
+    radial-gradient(900px 260px at 0% 0%, rgb(67 56 202 / 0.07), transparent 60%),
+    radial-gradient(760px 240px at 100% 0%, rgb(217 119 6 / 0.06), transparent 55%),
+    #f1f5f9;
+  padding: 1.25rem 1.5rem 1.5rem;
+}
+
+.employee-create .record-section {
+  --emp-accent: #4338ca;
+  --emp-ink: #1e1b4b;
+  border: 1px solid rgb(203 213 225 / 0.75);
+  border-radius: 0.875rem;
+  background: #ffffff;
+  padding: 0 1.25rem 1.25rem;
+  box-shadow:
+    inset 3px 0 0 var(--emp-accent),
+    0 1px 3px rgb(15 23 42 / 0.04),
+    0 8px 20px -6px rgb(15 23 42 / 0.06);
+  transition: box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.employee-create .record-section:hover {
+  border-color: color-mix(in srgb, var(--emp-accent) 30%, #cbd5e1);
+  box-shadow:
+    inset 3px 0 0 var(--emp-accent),
+    0 4px 12px rgb(15 23 42 / 0.05),
+    0 14px 28px -8px color-mix(in srgb, var(--emp-accent) 14%, transparent);
+}
+
+.employee-create .record-section + .record-section {
+  margin-top: 1rem;
+  border-top: 1px solid rgb(203 213 225 / 0.75);
+}
+
+.employee-create .record-section[data-accent="basic"] {
+  --emp-accent: #4338ca;
+  --emp-ink: #1e1b4b;
+}
+
+.employee-create .record-section[data-accent="contact"] {
+  --emp-accent: #2563eb;
+  --emp-ink: #1e3a8a;
+}
+
+.employee-create .record-section[data-accent="identity"] {
+  --emp-accent: #d97706;
+  --emp-ink: #78350f;
+}
+
+.employee-create .record-section[data-accent="documents"] {
+  --emp-accent: #0d9488;
+  --emp-ink: #134e4a;
+}
+
+.employee-create .record-section[data-accent="address"] {
+  --emp-accent: #059669;
+  --emp-ink: #064e3b;
+}
+
+.employee-create .record-section[data-accent="details"] {
+  --emp-accent: #7c3aed;
+  --emp-ink: #4c1d95;
+}
+
+.employee-create .record-section[data-accent="status"] {
+  --emp-accent: #475569;
+  --emp-ink: #0f172a;
+}
+
+.employee-create .record-section[data-accent="access"] {
+  --emp-accent: #0f766e;
+  --emp-ink: #134e4a;
+}
+
+.employee-create .record-section-heading {
+  gap: 0.7rem;
+  margin: 0 -1.25rem 0.25rem;
+  padding: 0.8rem 1.25rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--emp-accent) 16%, #e2e8f0);
+  background: linear-gradient(105deg, color-mix(in srgb, var(--emp-accent) 11%, white) 0%, color-mix(in srgb, var(--emp-accent) 3%, white) 52%, #ffffff 100%);
+}
+
+.employee-create .record-section-icon {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.55rem;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--emp-accent) 14%, white) 0%, #ffffff 100%);
+  color: var(--emp-accent);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--emp-accent) 20%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--emp-accent) 28%, white);
+}
+
+.employee-create .record-section-heading .record-section-title {
+  font-size: 0.9rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--emp-ink);
+}
+
+.employee-create .record-section-copy {
+  margin: 0.65rem 0 1rem 0;
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.employee-create .record-label {
+  margin-bottom: 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: #334155;
+}
+
+.employee-create .record-label:has(.record-required) {
+  color: #0f172a;
+}
+
+.employee-create .record-required {
+  color: #dc2626;
+  font-weight: 700;
+}
+
+.form-modal.create-form.employee-create .control,
+.record-card.create-form.employee-create .control {
+  height: 2.5rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.55rem;
+  background-color: #ffffff;
+  color: #0f172a;
+  font-size: 0.8125rem;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.03);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.form-modal.create-form.employee-create textarea.control,
+.record-card.create-form.employee-create textarea.control {
+  height: auto;
+  min-height: 5.5rem;
+  padding-top: 0.6rem;
+}
+
+.form-modal.create-form.employee-create .control:hover,
+.record-card.create-form.employee-create .control:hover {
+  border-color: #94a3b8;
+}
+
+.employee-create .record-section .control:focus,
+.employee-create .record-section .control:focus-visible {
+  border-color: var(--emp-accent);
+  background-color: #ffffff;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--emp-accent) 18%, transparent);
+  outline: none;
+}
+
+.form-modal.create-form.employee-create .control.employee-code-generated,
+.record-card.create-form.employee-create .control.employee-code-generated {
+  padding-right: 4.5rem;
+  border: 1px solid rgb(245 158 11 / 0.35);
+  background: linear-gradient(90deg, rgb(255 251 235 / 0.65) 0%, #f8fafc 100%);
+  color: #1e293b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  letter-spacing: 0.16em;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 2px rgb(217 119 6 / 0.06);
+}
+
+.form-modal.create-form.employee-create .control.employee-code-generated:hover,
+.form-modal.create-form.employee-create .control.employee-code-generated:focus,
+.record-card.create-form.employee-create .control.employee-code-generated:hover,
+.record-card.create-form.employee-create .control.employee-code-generated:focus {
+  border-color: rgb(245 158 11 / 0.45);
+  background: linear-gradient(90deg, rgb(255 251 235 / 0.75) 0%, #f8fafc 100%);
+  box-shadow: inset 0 1px 2px rgb(217 119 6 / 0.08);
+}
+
+.employee-create .employee-code-mark {
+  right: 0.5rem;
+  border: 1px solid rgb(245 158 11 / 0.3);
+  border-radius: 9999px;
+  background: rgb(245 158 11 / 0.15);
+  padding: 0.14rem 0.52rem;
+  color: #92400e;
+  font-size: 0.625rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+}
+
+/* Custom Enterprise Dropzone */
+.emp-dropzone {
+  display: flex;
+  min-height: 5.75rem;
+  width: 100%;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px dashed color-mix(in srgb, var(--emp-accent, #0d9488) 42%, #cbd5e1);
+  border-radius: 0.7rem;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--emp-accent, #0d9488) 6%, white) 0%, #ffffff 80%);
+  padding: 0.9rem 1rem;
+  text-align: center;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.emp-dropzone:hover,
+.emp-dropzone:focus-within,
+.emp-dropzone-dragging {
+  border-color: var(--emp-accent, #0d9488);
+  background: color-mix(in srgb, var(--emp-accent, #0d9488) 9%, white);
+  box-shadow: 0 6px 16px -4px color-mix(in srgb, var(--emp-accent, #0d9488) 20%, transparent);
+}
+
+.emp-dropzone-selected {
+  border-style: solid;
+  border-color: #bbf7d0;
+  background: linear-gradient(180deg, rgb(240 253 244 / 0.7) 0%, #ffffff 100%);
+}
+
+.emp-dropzone-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.emp-dropzone-file {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.emp-dropzone-badge {
+  display: grid;
+  width: 2.1rem;
+  height: 2.1rem;
+  flex: none;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--emp-accent, #0d9488) 28%, white);
+  border-radius: 0.55rem;
+  background: color-mix(in srgb, var(--emp-accent, #0d9488) 12%, white);
+  color: var(--emp-accent, #0d9488);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--emp-accent, #0d9488) 16%, transparent);
+}
+
+.emp-dropzone-badge-ready {
+  border-color: #86efac;
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.emp-dropzone-clear {
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: none;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: #64748b;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.emp-dropzone-clear:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+/* Sticky Footer & Action Buttons */
+.form-modal.create-form.employee-create .form-modal-footer {
+  border-top: 1px solid #e2e8f0;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  padding: 0.9rem 1.5rem;
+  gap: 0.625rem;
+  box-shadow: 0 -8px 24px rgb(15 23 42 / 0.05);
+}
+
+.form-modal.create-form.employee-create .form-modal-footer .listing-btn,
+.record-card.create-form.employee-create .record-footer .listing-btn {
+  height: 2.4rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.55rem;
+  background: #ffffff;
+  padding: 0 1.05rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #334155;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.form-modal.create-form.employee-create .form-modal-footer .listing-btn:hover,
+.record-card.create-form.employee-create .record-footer .listing-btn:hover {
+  border-color: #94a3b8;
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.employee-create .record-save {
+  height: 2.4rem;
+  min-width: 6.75rem;
+  border-radius: 0.55rem;
+  background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%);
+  padding: 0 1.35rem;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: #ffffff;
+  box-shadow:
+    0 1px 2px rgb(220 38 38 / 0.35),
+    0 6px 14px -3px rgb(220 38 38 / 0.3);
+  transition: filter 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+
+.employee-create .record-save:hover:not(:disabled) {
+  filter: brightness(0.95);
+  box-shadow:
+    0 2px 4px rgb(220 38 38 / 0.35),
+    0 10px 20px -4px rgb(220 38 38 / 0.35);
+}
+
+.employee-create .record-save:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.dark .form-modal.create-form.employee-create,
+.dark .form-modal.create-form.employee-create .form-modal-header,
+.dark .form-modal.create-form.employee-create .form-modal-footer {
+  border-color: #1e293b;
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+.dark .form-modal.create-form.employee-create .form-modal-body,
+.dark .record-card.create-form.employee-create .record-card-body {
+  background: #020617;
+}
+
+.dark .employee-create .record-section {
+  border-color: #1e293b;
+  background: #0f172a;
+}
+
+.dark .employee-create .record-section-heading {
+  border-bottom-color: #1e293b;
+  background: linear-gradient(105deg, color-mix(in srgb, var(--emp-accent) 24%, #0f172a) 0%, #0f172a 75%);
+}
+
+.dark .employee-create .record-section-icon {
+  background: #1e293b;
+  color: var(--emp-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--emp-accent) 35%, #334155);
+}
+
+.dark .employee-create .record-section-heading .record-section-title,
+.dark .form-modal.create-form.employee-create .form-modal-title {
+  color: #f8fafc;
+}
+
+.dark .employee-create .record-label {
+  color: #cbd5e1;
+}
+
+.dark .form-modal.create-form.employee-create .control,
+.dark .record-card.create-form.employee-create .control {
+  border-color: #334155;
+  background-color: #0f172a;
+  color: #f8fafc;
+}
+
+.dark .employee-create .record-section .control:focus,
+.dark .employee-create .record-section .control:focus-visible {
+  border-color: var(--emp-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--emp-accent) 26%, transparent);
+}
+
+.dark .form-modal.create-form.employee-create .control.employee-code-generated,
+.dark .record-card.create-form.employee-create .control.employee-code-generated {
+  border-color: rgb(245 158 11 / 0.35);
+  background: #1e293b;
+  color: #fde68a;
+}
+
+.dark .employee-create .employee-code-mark {
+  border-color: rgb(245 158 11 / 0.4);
+  background: rgb(245 158 11 / 0.18);
+  color: #fcd34d;
+}
+
+.dark .emp-dropzone {
+  border-color: color-mix(in srgb, var(--emp-accent, #0d9488) 45%, #334155);
+  background: color-mix(in srgb, var(--emp-accent, #0d9488) 8%, #0f172a);
+}
+
+.dark .emp-dropzone:hover,
+.dark .emp-dropzone:focus-within,
+.dark .emp-dropzone-dragging {
+  border-color: var(--emp-accent, #0d9488);
+  background: color-mix(in srgb, var(--emp-accent, #0d9488) 14%, #0f172a);
+}
+
+.dark .emp-dropzone-selected {
+  border-color: #14532d;
+  background: rgb(5 46 22 / 0.35);
+}
+
+.dark .emp-dropzone-badge {
+  border-color: color-mix(in srgb, var(--emp-accent, #0d9488) 40%, #334155);
+  background: #1e293b;
+  color: var(--emp-accent, #2dd4bf);
+}
+
+.dark .emp-dropzone-badge-ready {
+  border-color: #14532d;
+  background: #052e16;
+  color: #4ade80;
+}
+
+
+/* Candidate Basic Information: vibrant, colorful section cards, labels, file pills, and actions */
+.candidate-vibrant .record-section {
+  --sec-accent: #4f46e5;
+  --sec-tint: #eef2ff;
+  border: 1px solid color-mix(in srgb, var(--sec-accent) 18%, var(--rc-line));
+  border-left: 4px solid var(--sec-accent);
+  border-radius: 0.9rem;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sec-tint) 65%, var(--rc-card)) 0%, var(--rc-card) 100%);
+  padding: 1.15rem 1.25rem;
+  box-shadow: 0 2px 10px -4px color-mix(in srgb, var(--sec-accent) 16%, transparent);
+}
+
+.candidate-vibrant .record-section + .record-section {
+  margin-top: 1.1rem;
+  border-top: 1px solid color-mix(in srgb, var(--sec-accent) 18%, var(--rc-line));
+  padding-top: 1.15rem;
+}
+
+.candidate-vibrant .record-section[data-accent="identity"],
+.candidate-vibrant .record-section[data-accent="basic"] {
+  --sec-accent: #4f46e5;
+  --sec-tint: #eef2ff;
+}
+
+.candidate-vibrant .record-section[data-accent="contact"],
+.candidate-vibrant .record-section[data-accent="address"] {
+  --sec-accent: #0d9488;
+  --sec-tint: #f0fdfa;
+}
+
+.candidate-vibrant .record-section[data-accent="identification"],
+.candidate-vibrant .record-section[data-accent="documents"] {
+  --sec-accent: #7c3aed;
+  --sec-tint: #f5f3ff;
+}
+
+.candidate-vibrant .record-section[data-accent="relations"] {
+  --sec-accent: #0284c7;
+  --sec-tint: #f0f9ff;
+}
+
+.candidate-vibrant .record-section[data-accent="specifications"],
+.candidate-vibrant .record-section[data-accent="experience"],
+.candidate-vibrant .record-section[data-accent="physical"] {
+  --sec-accent: #059669;
+  --sec-tint: #ecfdf5;
+}
+
+.candidate-vibrant .record-section[data-accent="access"] {
+  --sec-accent: #d97706;
+  --sec-tint: #fffbeb;
+}
+
+.candidate-vibrant .record-section[data-accent="notes"],
+.candidate-vibrant .record-section[data-accent="details"],
+.candidate-vibrant .record-section[data-accent="status"] {
+  --sec-accent: #e11d48;
+  --sec-tint: #fff1f2;
+}
+
+.candidate-vibrant .record-section-icon {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.6rem;
+  border-color: color-mix(in srgb, var(--sec-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--sec-accent) 14%, var(--rc-card));
+  color: var(--sec-accent);
+  box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--sec-accent) 30%, transparent);
+}
+
+.candidate-vibrant .record-section-title {
+  color: #0f172a;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.candidate-vibrant .record-label {
+  color: #1e293b;
+  font-weight: 600;
+}
+
+.candidate-vibrant .record-required {
+  color: #e11d48;
+}
+
+.candidate-vibrant .control {
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.candidate-vibrant .control:focus,
+.candidate-vibrant .control:focus-visible {
+  border-color: var(--sec-accent, #4f46e5);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sec-accent, #4f46e5) 18%, transparent);
+}
+
+.candidate-vibrant .record-file {
+  border-color: color-mix(in srgb, var(--sec-accent, #7c3aed) 32%, var(--rc-line));
+  background: color-mix(in srgb, var(--sec-tint, #f5f3ff) 55%, var(--rc-card));
+  border-radius: 0.7rem;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.candidate-vibrant .record-file:hover {
+  border-color: var(--sec-accent, #7c3aed);
+}
+
+.candidate-vibrant .create-drop-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  margin-right: 0.5rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--sec-accent, #7c3aed) 14%, var(--rc-card));
+  color: var(--sec-accent, #7c3aed);
+}
+
+.candidate-vibrant .record-file input[type="file"]::file-selector-button {
+  border-color: color-mix(in srgb, var(--sec-accent, #7c3aed) 30%, transparent);
+  background: color-mix(in srgb, var(--sec-accent, #7c3aed) 12%, var(--rc-card));
+  color: var(--sec-accent, #7c3aed);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.candidate-vibrant .record-file input[type="file"]::file-selector-button:hover {
+  background: var(--sec-accent, #7c3aed);
+  color: #ffffff;
+}
+
+.candidate-vibrant .record-footer .btn-primary,
+.candidate-vibrant .form-modal-footer .btn-primary {
+  border: none;
+  background: linear-gradient(135deg, #4f46e5 0%, #0d9488 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 16px -6px rgb(79 70 229 / 0.55);
+  transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease;
+}
+
+.candidate-vibrant .record-footer .btn-primary:hover,
+.candidate-vibrant .form-modal-footer .btn-primary:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px -8px rgb(13 148 136 / 0.55);
+}
+
+.dark .candidate-vibrant .record-section {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sec-accent) 10%, var(--rc-card)) 0%, var(--rc-card) 100%);
+}
+
+.dark .candidate-vibrant .record-section-title,
+.dark .candidate-vibrant .record-label {
+  color: #e2e8f0;
+}
+
+.dark .candidate-vibrant .record-required {
+  color: #fb7185;
+}
+
+
+/* Candidate Basic Information: vibrant, colorful section cards, labels, file pills, and actions */
+.candidate-vibrant .record-section {
+  --sec-accent: #4f46e5;
+  --sec-tint: #eef2ff;
+  border: 1px solid color-mix(in srgb, var(--sec-accent) 18%, var(--rc-line));
+  border-left: 4px solid var(--sec-accent);
+  border-radius: 0.9rem;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sec-tint) 65%, var(--rc-card)) 0%, var(--rc-card) 100%);
+  padding: 1.15rem 1.25rem;
+  box-shadow: 0 2px 10px -4px color-mix(in srgb, var(--sec-accent) 16%, transparent);
+}
+
+.candidate-vibrant .record-section + .record-section {
+  margin-top: 1.1rem;
+  border-top: 1px solid color-mix(in srgb, var(--sec-accent) 18%, var(--rc-line));
+  padding-top: 1.15rem;
+}
+
+.candidate-vibrant .record-section[data-accent="identity"],
+.candidate-vibrant .record-section[data-accent="basic"] {
+  --sec-accent: #4f46e5;
+  --sec-tint: #eef2ff;
+}
+
+.candidate-vibrant .record-section[data-accent="contact"],
+.candidate-vibrant .record-section[data-accent="address"] {
+  --sec-accent: #0d9488;
+  --sec-tint: #f0fdfa;
+}
+
+.candidate-vibrant .record-section[data-accent="identification"],
+.candidate-vibrant .record-section[data-accent="documents"] {
+  --sec-accent: #7c3aed;
+  --sec-tint: #f5f3ff;
+}
+
+.candidate-vibrant .record-section[data-accent="relations"] {
+  --sec-accent: #0284c7;
+  --sec-tint: #f0f9ff;
+}
+
+.candidate-vibrant .record-section[data-accent="specifications"],
+.candidate-vibrant .record-section[data-accent="experience"],
+.candidate-vibrant .record-section[data-accent="physical"] {
+  --sec-accent: #059669;
+  --sec-tint: #ecfdf5;
+}
+
+.candidate-vibrant .record-section[data-accent="access"] {
+  --sec-accent: #d97706;
+  --sec-tint: #fffbeb;
+}
+
+.candidate-vibrant .record-section[data-accent="notes"],
+.candidate-vibrant .record-section[data-accent="details"],
+.candidate-vibrant .record-section[data-accent="status"] {
+  --sec-accent: #e11d48;
+  --sec-tint: #fff1f2;
+}
+
+.candidate-vibrant .record-section-icon {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.6rem;
+  border-color: color-mix(in srgb, var(--sec-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--sec-accent) 14%, var(--rc-card));
+  color: var(--sec-accent);
+  box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--sec-accent) 30%, transparent);
+}
+
+.candidate-vibrant .record-section-title {
+  color: #0f172a;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.candidate-vibrant .record-label {
+  color: #1e293b;
+  font-weight: 600;
+}
+
+.candidate-vibrant .record-required {
+  color: #e11d48;
+}
+
+.candidate-vibrant .control {
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.candidate-vibrant .control:focus,
+.candidate-vibrant .control:focus-visible {
+  border-color: var(--sec-accent, #4f46e5);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sec-accent, #4f46e5) 18%, transparent);
+}
+
+.candidate-vibrant .record-file {
+  border-color: color-mix(in srgb, var(--sec-accent, #7c3aed) 32%, var(--rc-line));
+  background: color-mix(in srgb, var(--sec-tint, #f5f3ff) 55%, var(--rc-card));
+  border-radius: 0.7rem;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.candidate-vibrant .record-file:hover {
+  border-color: var(--sec-accent, #7c3aed);
+}
+
+.candidate-vibrant .create-drop-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  margin-right: 0.5rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--sec-accent, #7c3aed) 14%, var(--rc-card));
+  color: var(--sec-accent, #7c3aed);
+}
+
+.candidate-vibrant .record-file input[type="file"]::file-selector-button {
+  border-color: color-mix(in srgb, var(--sec-accent, #7c3aed) 30%, transparent);
+  background: color-mix(in srgb, var(--sec-accent, #7c3aed) 12%, var(--rc-card));
+  color: var(--sec-accent, #7c3aed);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.candidate-vibrant .record-file input[type="file"]::file-selector-button:hover {
+  background: var(--sec-accent, #7c3aed);
+  color: #ffffff;
+}
+
+.candidate-vibrant .record-footer .btn-primary,
+.candidate-vibrant .form-modal-footer .btn-primary {
+  border: none;
+  background: linear-gradient(135deg, #4f46e5 0%, #0d9488 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 16px -6px rgb(79 70 229 / 0.55);
+  transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease;
+}
+
+.candidate-vibrant .record-footer .btn-primary:hover,
+.candidate-vibrant .form-modal-footer .btn-primary:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px -8px rgb(13 148 136 / 0.55);
+}
+
+.dark .candidate-vibrant .record-section {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sec-accent) 10%, var(--rc-card)) 0%, var(--rc-card) 100%);
+}
+
+.dark .candidate-vibrant .record-section-title,
+.dark .candidate-vibrant .record-label {
+  color: #e2e8f0;
+}
+
+.dark .candidate-vibrant .record-required {
+  color: #fb7185;
 }

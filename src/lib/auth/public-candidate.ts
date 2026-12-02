@@ -11,7 +11,7 @@ export function publicCandidateFilter(alias = "c"): string {
   return `${alias}.deleted_at IS NULL AND btrim(coalesce(${alias}.name, '')) <> '' AND EXISTS (SELECT 1 FROM selected_candidates s WHERE s.candidate_id = ${alias}.id)`;
 }
 
-const SAFE_PATH = /^[A-Za-z0-9][A-Za-z0-9_./-]{0,240}$/;
+const SAFE_PATH = /^[A-Za-z0-9][A-Za-z0-9_. /()+,'@-]{0,240}$/;
 
 /** Placeholder portrait used when an account has no photo. It is not a person's file. */
 export const PUBLIC_MEDIA_PLACEHOLDER = "users/default.png";

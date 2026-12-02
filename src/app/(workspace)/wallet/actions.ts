@@ -108,17 +108,24 @@ async function walletFromRow(row: {
   };
 }
 
-export async function saveWalletPayment(formData: FormData): Promise<void> {
+class WalletValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WalletValidationError";
+  }
+}
+
+async function submitWalletPayment(formData: FormData): Promise<void> {
   const user = await requireUser();
   const suppliedKey = acceptedIdempotencyKey(text(formData, "idempotency_key"));
-  if (!canAddWalletPayment(user)) redirect(walletError("You cannot add a wallet payment.", suppliedKey));
+  if (!canAddWalletPayment(user)) throw new WalletValidationError("You cannot add a wallet payment.");
   const key = suppliedKey ?? newIdempotencyKey();
   const amount = text(formData, "amount");
-  if (!isPositiveAmount(amount)) redirect(walletError("Enter an amount greater than zero.", suppliedKey));
+  if (!isPositiveAmount(amount)) throw new WalletValidationError("Enter an amount greater than zero.");
   const currencyId = Number(text(formData, "currency_id"));
-  if (![1, 2].includes(currencyId)) redirect(walletError("Choose a currency.", suppliedKey));
+  if (![1, 2].includes(currencyId)) throw new WalletValidationError("Choose a currency.");
   const paymentMethod = text(formData, "payment_method");
-  if (!["ONLINE", "CHEQUE", "CASH"].includes(paymentMethod)) redirect(walletError("Choose a payment method.", suppliedKey));
+  if (!["ONLINE", "CHEQUE", "CASH"].includes(paymentMethod)) throw new WalletValidationError("Choose a payment method.");
   const invoiceNo = text(formData, "invoice_no") || newInvoiceNo();
   const paymentDate = text(formData, "payment_date");
   const paymentTime = text(formData, "payment_time");
@@ -152,7 +159,9 @@ export async function saveWalletPayment(formData: FormData): Promise<void> {
   };
   const existing = await prisma.payment.findUnique({ where: { idempotencyKey: key }, select: walletReplaySelect });
   if (existing) {
-    if (!(await sameWalletSubmission(existing, submission, user.id))) redirect(walletConflict(suppliedKey));
+    if (!(await sameWalletSubmission(existing, submission, user.id))) {
+      throw new WalletValidationError("This submission key was already used for a different payment.");
+    }
     redirect("/wallet?saved=1");
   }
   const rate =
@@ -204,7 +213,9 @@ export async function saveWalletPayment(formData: FormData): Promise<void> {
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
     const winner = await prisma.payment.findUnique({ where: { idempotencyKey: key }, select: walletReplaySelect });
-    if (!winner || !(await sameWalletSubmission(winner, submission, user.id))) redirect(walletConflict(suppliedKey));
+    if (!winner || !(await sameWalletSubmission(winner, submission, user.id))) {
+      throw new WalletValidationError("This submission key was already used for a different payment.");
+    }
     redirect("/wallet?saved=1");
   }
   await writeAudit({
@@ -216,6 +227,30 @@ export async function saveWalletPayment(formData: FormData): Promise<void> {
     ip: await requestIp(),
   });
   redirect("/wallet?saved=1");
+}
+
+export async function saveWalletPayment(formData: FormData): Promise<void> {
+  const suppliedKey = acceptedIdempotencyKey(text(formData, "idempotency_key"));
+  try {
+    await submitWalletPayment(formData);
+  } catch (error) {
+    if (error instanceof WalletValidationError) redirect(walletError(error.message, suppliedKey));
+    throw error;
+  }
+}
+
+export async function saveWalletPaymentStateAction(
+  _prevState: { error?: string } | undefined,
+  formData: FormData,
+): Promise<{ error?: string }> {
+  try {
+    await submitWalletPayment(formData);
+    return {};
+  } catch (error) {
+    if (error instanceof WalletValidationError) return { error: error.message };
+    if (error instanceof Error && (error as { digest?: string }).digest?.startsWith("NEXT_REDIRECT")) throw error;
+    return { error: error instanceof Error ? error.message : "Could not save payment." };
+  }
 }
 
 async function sameWalletSubmission(

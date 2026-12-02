@@ -14,7 +14,7 @@ export default async function CandidateNoticesPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   if (!isCandidateRole(user.roleName) || user.candidateId == null) redirect("/dashboard");
-  const notices = await loadCandidateNotices(user.id);
+  const notices = await loadCandidateNotices(user.id, user.candidateId);
 
   return (
     <div className="space-y-6">

@@ -44,7 +44,7 @@ vi.mock("@/server/bread-form", async () => {
   };
 });
 
-import { saveBreadFormAction } from "@/components/records/bread-form";
+import { postSaveListHref, saveBreadFormAction } from "@/components/records/bread-form";
 
 function form(fields: Record<string, string>): FormData {
   const data = new FormData();
@@ -73,13 +73,13 @@ describe("saveBreadFormAction redirect handling", () => {
     mocks.requestIp.mockResolvedValue(ip);
   });
 
-  it("redirects a successful create to the created record", async () => {
+  it("redirects a successful create to the list grid with saved=created", async () => {
     const data = form({ slug: "candidates", name: "Amina" });
     mocks.submitBreadForm.mockResolvedValue(15);
 
     const url = await redirectUrl(data);
 
-    expect(url).toBe("/records/candidates/15");
+    expect(url).toBe("/records/candidates?saved=created");
     expect(url).not.toContain("NEXT_REDIRECT");
     expect(url).not.toContain("error=");
     expect(mocks.submitBreadForm).toHaveBeenCalledTimes(1);
@@ -88,28 +88,39 @@ describe("saveBreadFormAction redirect handling", () => {
     expect(mocks.requestIp).toHaveBeenCalledTimes(1);
   });
 
-  it("redirects a successful update to the updated record", async () => {
+  it("redirects a successful update to the list grid with saved=updated", async () => {
     const data = form({ slug: "jobs", id: "9", title: "Welder" });
     mocks.submitBreadForm.mockResolvedValue(9);
 
     const url = await redirectUrl(data);
 
-    expect(url).toBe("/records/jobs/9");
+    expect(url).toBe("/records/jobs?saved=updated");
     expect(url).not.toContain("NEXT_REDIRECT");
     expect(url).not.toContain("error=");
     expect(mocks.submitBreadForm).toHaveBeenCalledTimes(1);
     expect(mocks.submitBreadForm).toHaveBeenCalledWith(staff, data, ip);
   });
 
-  it("preserves stamp=Y on successful create and update redirects", async () => {
-    const created = form({ slug: "candidates", stamp: "Y", name: "Amina" });
+  it("preserves list context filters in return_to and strips detail/modal/page params", async () => {
+    const created = form({
+      slug: "candidate-documents",
+      name: "Passport",
+      return_to: "/records/candidate-documents?candidate=42&q=pass&page=2&create=1",
+    });
     mocks.submitBreadForm.mockResolvedValueOnce(15);
-    await expect(redirectUrl(created)).resolves.toBe("/records/candidates/15?stamp=Y");
+    await expect(redirectUrl(created)).resolves.toBe("/records/candidate-documents?candidate=42&q=pass&saved=created");
 
-    const updated = form({ slug: "candidates", id: "9", stamp: "Y", name: "Amina" });
+    const updatedFromDetail = form({
+      slug: "candidates",
+      id: "9",
+      stamp: "Y",
+      name: "Amina",
+      return_to: "/records/candidates/9?stamp=Y",
+    });
     mocks.submitBreadForm.mockResolvedValueOnce(9);
-    await expect(redirectUrl(updated)).resolves.toBe("/records/candidates/9?stamp=Y");
+    await expect(redirectUrl(updatedFromDetail)).resolves.toBe("/records/candidates?saved=updated");
 
+    expect(postSaveListHref("jobs", false, "https://evil.example/records/jobs")).toBe("/records/jobs?saved=created");
     expect(mocks.submitBreadForm).toHaveBeenCalledTimes(2);
   });
 
@@ -144,7 +155,7 @@ describe("saveBreadFormAction redirect handling", () => {
 
     const url = await redirectUrl(data);
 
-    expect(url).toBe("/records/candidates/42?stamp=Y");
+    expect(url).toBe("/records/candidates?saved=created");
     expect(url).not.toContain("NEXT_REDIRECT");
     expect(url).not.toContain("error=");
     expect(mocks.submitBreadForm).toHaveBeenCalledTimes(1);

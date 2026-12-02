@@ -11,11 +11,13 @@ export function UserAvatarField({
   name,
   value,
   personName,
+  premium = false,
 }: {
   id: string;
   name: string;
   value: string;
   personName: string;
+  premium?: boolean;
 }) {
   const [objectUrl, setObjectUrl] = useState("");
   const [fileName, setFileName] = useState("");
@@ -40,7 +42,7 @@ export function UserAvatarField({
   const caption = fileName || (stored ? "Current photo" : "No file chosen");
 
   return (
-    <div className="flex flex-row items-center gap-4 rounded-xl border border-dashed border-border bg-background px-4 py-4 lg:flex-col lg:px-4 lg:py-5 lg:text-center">
+    <div className={premium ? "create-avatar flex flex-row items-center gap-4 px-4 py-4 lg:flex-col lg:px-4 lg:py-5 lg:text-center" : "flex flex-row items-center gap-4 rounded-xl border border-dashed border-border bg-background px-4 py-4 lg:flex-col lg:px-4 lg:py-5 lg:text-center"}>
       {objectUrl ? (
         <img src={objectUrl} alt="Selected profile photo preview" className="h-20 w-20 shrink-0 rounded-2xl object-cover ring-1 ring-border" />
       ) : (

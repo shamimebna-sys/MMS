@@ -33,8 +33,6 @@ const STAMP_FIELDS = [
 ];
 
 const BASIC_FIELDS = [
-  "nationality",
-  "blood_group",
   "code",
   "name",
   "father_name",
@@ -113,6 +111,9 @@ function groupMark(name: string): string {
   return text.length > 9 ? `${text.slice(0, 7)}..` : text;
 }
 
+const CANDIDATE_BASIC_REQUIRED = new Set(["name", "passport_no", "email", "mobile", "agent_id", "class_group_id"]);
+const CANDIDATE_STAMP_REQUIRED = new Set(["name", "passport_no"]);
+
 export function presentCandidateFields(fields: FormField[], stamp: boolean): FormField[] {
   const byName = new Map<string, FormField>();
   for (const field of fields) {
@@ -121,8 +122,28 @@ export function presentCandidateFields(fields: FormField[], stamp: boolean): For
   }
   const visibleNames = stamp ? STAMP_FIELDS : BASIC_FIELDS.filter((name) => name !== "stamp_file_path");
   const visible = visibleNames.flatMap((name) => {
+    if (!stamp && (name === "password" || name === "password_confirmation")) {
+      const existing = byName.get(name);
+      if (existing) return [{ ...existing, required: false, value: "" }];
+      return [
+        {
+          name,
+          label: name === "password" ? "Password" : "Re-Password",
+          input: "password" as const,
+          required: false,
+          multiple: false,
+          options: [],
+          value: "",
+        },
+      ];
+    }
     const field = byName.get(name);
-    return field ? [field] : [];
+    if (!field) return [];
+    const requiredSet = stamp ? CANDIDATE_STAMP_REQUIRED : CANDIDATE_BASIC_REQUIRED;
+    if (requiredSet.has(name)) {
+      return [{ ...field, required: true }];
+    }
+    return [field];
   });
   const shown = new Set(visible.map((field) => field.name));
   const preserved = fields

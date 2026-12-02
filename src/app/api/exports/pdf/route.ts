@@ -1,6 +1,6 @@
 import { getCurrentUser, requestIp } from "@/server/current-user";
 import { loadDashboard } from "@/server/dashboard";
-import { pdfBuffer } from "@/server/exports";
+import { pdfBuffer, type PdfOptions, type PdfSection } from "@/server/exports";
 import { announcementClassGroupExportLines, loadAnnouncementClassGroups } from "@/server/announcement-class-groups";
 import { experienceExportLines, loadExperiences } from "@/server/experiences";
 import { educationExportLines, loadEducations } from "@/server/educations";
@@ -28,6 +28,7 @@ export async function GET(request: Request) {
   try {
     let title = "MMS report";
     let lines: string[] = [];
+    let pdfOptions: PdfOptions = {};
     if (url.searchParams.get("kind") === "pipeline") {
       const data = await loadDashboard(user);
       title = "Pipeline summary";
@@ -45,6 +46,37 @@ export async function GET(request: Request) {
         `Exam results (not an interview flag): ${data.pipeline.exams}`,
         ...data.money.map((row) => `Payments ${row.type || "(blank)"}: ${row.total}`),
       ];
+      const stageRows = [
+        ["Registration", String(data.pipeline.registration)],
+        ["Profile / CV file present", String(data.pipeline.profileCv)],
+        ["Group assigned", String(data.pipeline.grouped)],
+        ["Selection rows", String(data.pipeline.selection)],
+        ["Labour contracts", String(data.pipeline.labour)],
+        ["Police clearances", String(data.pipeline.police)],
+        ["Medicals", String(data.pipeline.medical)],
+        ["Visas", String(data.pipeline.visa)],
+        ["Manpower training", String(data.pipeline.manpower)],
+        ["Flights", String(data.pipeline.flight)],
+        ["Exam results (not an interview flag)", String(data.pipeline.exams)],
+      ];
+      const sections: PdfSection[] = [
+        { kind: "table", title: "Pipeline Stages", columns: ["Stage", "Count"], rows: stageRows },
+        ...(data.money.length > 0
+          ? [
+              {
+                kind: "table" as const,
+                title: "Payments Summary",
+                columns: ["Payment Type", "Total"],
+                rows: data.money.map((row) => [row.type || "(blank)", String(row.total)]),
+              },
+            ]
+          : []),
+      ];
+      pdfOptions = {
+        subtitle: "Operations Pipeline & Payment Summary",
+        badge: `${stageRows.length + data.money.length} METRICS`,
+        sections,
+      };
     } else {
       const resource = getResource(url.searchParams.get("resource") ?? "");
       const id = Number(url.searchParams.get("id"));
@@ -53,36 +85,56 @@ export async function GET(request: Request) {
       if (!row) return new Response("Not found", { status: 404 });
       title = `${resource.title} ${id}`;
       lines = resource.columns.map((column) => `${column}: ${displayValue(row[column])}`);
+      const primaryRows = resource.columns.map((column) => ({ label: column, value: displayValue(row[column]) }));
+      const relatedLines: string[] = [];
       if (resource.table === "invoices") {
-        lines = [...lines, ...invoiceLineExportLines(await loadInvoiceLines(id))];
-        lines = [...lines, ...invoiceCandidateExportLines(await loadInvoiceCandidates(id))];
+        relatedLines.push(...invoiceLineExportLines(await loadInvoiceLines(id)));
+        relatedLines.push(...invoiceCandidateExportLines(await loadInvoiceCandidates(id)));
       }
       if (resource.table === "licenses") {
-        lines = [...lines, ...licensePositionExportLines(await loadLicensePositions(id))];
+        relatedLines.push(...licensePositionExportLines(await loadLicensePositions(id)));
       }
       if (resource.table === "announcements") {
-        lines = [...lines, ...announcementClassGroupExportLines(await loadAnnouncementClassGroups(id))];
+        relatedLines.push(...announcementClassGroupExportLines(await loadAnnouncementClassGroups(id)));
       }
       if (resource.table === "notifications") {
-        lines = [...lines, ...notificationClassGroupExportLines(await loadNotificationClassGroups(id))];
+        relatedLines.push(...notificationClassGroupExportLines(await loadNotificationClassGroups(id)));
       }
       if (resource.table === "users") {
-        lines = [...lines, ...experienceExportLines(await loadExperiences(id))];
-        lines = [...lines, ...educationExportLines(await loadEducations(id))];
-        lines = [...lines, ...skillExportLines(await loadSkills(id))];
-        lines = [...lines, ...trainingExportLines(await loadTrainings(id))];
-        lines = [...lines, ...languageExportLines(await loadLanguageList(id))];
+        relatedLines.push(...experienceExportLines(await loadExperiences(id)));
+        relatedLines.push(...educationExportLines(await loadEducations(id)));
+        relatedLines.push(...skillExportLines(await loadSkills(id)));
+        relatedLines.push(...trainingExportLines(await loadTrainings(id)));
+        relatedLines.push(...languageExportLines(await loadLanguageList(id)));
       }
       if (resource.table === "districts") {
-        lines = [...lines, ...thanaExportLines(await loadThanas(id))];
+        relatedLines.push(...thanaExportLines(await loadThanas(id)));
         const upazilas = await loadUpazilas(id);
-        lines = [...lines, ...upazilaUnionExportLines(upazilas, await loadUnions(upazilas.map((row) => row.id)))];
+        relatedLines.push(...upazilaUnionExportLines(upazilas, await loadUnions(upazilas.map((row) => row.id))));
       }
       if (resource.table === "ticket_invoices") {
-        lines = [...lines, ...ticketInvoiceLineExportLines(await loadTicketInvoiceLines(id))];
+        relatedLines.push(...ticketInvoiceLineExportLines(await loadTicketInvoiceLines(id)));
       }
+      lines = [...lines, ...relatedLines];
+      const sections: PdfSection[] = [{ kind: "kv", title: "Record Details", rows: primaryRows }];
+      if (relatedLines.length > 0) {
+        sections.push({
+          kind: "table",
+          title: "Related Items",
+          columns: ["Item", "Details"],
+          rows: relatedLines.map((entry) => {
+            const colon = entry.indexOf(":");
+            return colon > 0 ? [entry.slice(0, colon).trim(), entry.slice(colon + 1).trim()] : ["Detail", entry.trim()];
+          }),
+        });
+      }
+      pdfOptions = {
+        subtitle: `${resource.title} Record Export`,
+        badge: `ID #${id}`,
+        sections,
+      };
     }
-    const body = await pdfBuffer(title, lines);
+    const body = await pdfBuffer(title, lines, pdfOptions);
     await writeAudit({ userId: user.id, action: "export_pdf", entityType: "reports", ip: await requestIp() });
     return new Response(new Uint8Array(body), {
       headers: {

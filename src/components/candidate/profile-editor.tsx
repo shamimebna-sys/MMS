@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { changePasswordAction } from "@/app/(workspace)/profile/actions";
 import { updateCandidateProfileAction } from "@/app/(portal)/candidate/(home)/profile/actions";
 import { passwordChangeSchema, profilePhotoSelectionError, type ProfileActionResult } from "@/features/profile/schema";
@@ -183,16 +183,13 @@ export function CandidateProfileEditor({
   const [passwordState, setPasswordState] = useState<ProfileActionResult>(idle);
   const [passwordPending, setPasswordPending] = useState(false);
   const [passwordError, setPasswordError] = useState("");
-  const [savedAvatar, setSavedAvatar] = useState(avatar);
+  const [avatarOverride, setAvatarOverride] = useState<{ prop: string; value: string } | null>(null);
+  const savedAvatar = avatarOverride && avatarOverride.prop === avatar ? avatarOverride.value : avatar;
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
   const [photoBroken, setPhotoBroken] = useState(false);
   const [photoError, setPhotoError] = useState("");
   const [photoMessage, setPhotoMessage] = useState("");
-
-  useEffect(() => {
-    setSavedAvatar(avatar);
-  }, [avatar]);
 
   const stored = locked.filter((fact) => !EDITABLE_LABELS.has(fact.label));
   const address = takeFacts(stored, ADDRESS_LABELS);
@@ -298,7 +295,7 @@ export function CandidateProfileEditor({
         }
         photoSaved = uploaded.message;
         setPhotoBroken(false);
-        setSavedAvatar(uploaded.avatar);
+        setAvatarOverride({ prop: avatar, value: uploaded.avatar });
         clearSelection();
       }
 

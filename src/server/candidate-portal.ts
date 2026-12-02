@@ -1,9 +1,11 @@
 import fs from "node:fs/promises";
 import type { AccessUser } from "@/lib/auth/permissions";
+import { isSafeMediaPath } from "@/lib/auth/public-candidate";
 import { parseOwnedFileRef, type OwnedFileRef } from "@/lib/candidate-access";
 import { LIVE_STATUS_CASE, stageMarks, type StageFlags, type StageMark } from "@/lib/candidate-live-status";
 import { pool } from "@/lib/db";
-import { storedFiles } from "@/lib/media";
+import { legacyStorageUrl, normalizeMediaPath, storedFiles } from "@/lib/media";
+import { mimeTypeForPath, resolveLocalDiskMedia } from "@/server/local-media";
 import { resolveStoredFile } from "@/server/uploads";
 
 export type PortalFile = {
@@ -461,7 +463,7 @@ function noticeRows(rows: Array<{ title: string; detail: string; when: string }>
 }
 
 /** The signed-in user's notifications, plus the same announcement list the workspace dashboard reads. */
-export async function loadCandidateNotices(userId: number): Promise<CandidateNotices> {
+export async function loadCandidateNotices(userId: number, candidateId?: number | null): Promise<CandidateNotices> {
   const [notifications, announcements] = await Promise.all([
     pool.query(
       `SELECT COALESCE(title, '') AS title,
@@ -474,12 +476,27 @@ export async function loadCandidateNotices(userId: number): Promise<CandidateNot
       [userId],
     ),
     pool.query(
-      `SELECT COALESCE(topic, '') AS title,
-              COALESCE(message, '') AS detail,
-              COALESCE(to_char(anounce_date, 'YYYY-MM-DD'), '') AS when
-       FROM announcements
-       ORDER BY anounce_date DESC NULLS LAST, id DESC
+      `SELECT COALESCE(a.topic, '') AS title,
+              COALESCE(a.message, '') AS detail,
+              COALESCE(to_char(a.anounce_date, 'YYYY-MM-DD'), '') AS when
+       FROM announcements a
+       WHERE btrim(COALESCE(a.status, '')) = 'A'
+         AND (a.anounce_date IS NULL OR a.anounce_date <= CURRENT_DATE)
+         AND (a.anounce_date_end IS NULL OR a.anounce_date_end >= CURRENT_DATE)
+         AND (
+           NOT EXISTS (SELECT 1 FROM announcement_class_groups acg WHERE acg.announcement_id = a.id)
+           OR EXISTS (
+             SELECT 1
+             FROM announcement_class_groups acg
+             JOIN candidates c ON c.class_group_id = acg.class_group_id
+             WHERE acg.announcement_id = a.id
+               AND c.id = COALESCE($1::int, (SELECT u.candidate_id FROM users u WHERE u.id = $2 LIMIT 1))
+               AND c.deleted_at IS NULL
+           )
+         )
+       ORDER BY a.anounce_date DESC NULLS LAST, a.id DESC
        LIMIT 8`,
+      [candidateId ?? null, userId],
     ),
   ]);
   return {
@@ -501,33 +518,39 @@ function childItems(
   });
 }
 
-const SAFE_PATH = /^[A-Za-z0-9][A-Za-z0-9_./-]{0,240}$/;
-
-function storageRoot(): string {
-  return (process.env.LEGACY_STORAGE_URL || "https://eujobbd.com/storage").replace(/\/$/, "");
-}
-
 function localFileId(path: string): string | null {
-  const match = path.match(/^(?:\/)?api\/files\/([a-f0-9]{32})$/);
+  const match = path.match(/^(?:\/)?api\/files\/([a-f0-9]{32})$/i);
   return match?.[1] ?? null;
 }
 
-async function readOwnedPath(path: string): Promise<{ bytes: Uint8Array; mimeType: string; name: string } | null> {
-  const id = localFileId(path);
+async function readOwnedPath(rawPath: string): Promise<{ bytes: Uint8Array; mimeType: string; name: string } | null> {
+  const id = localFileId(rawPath);
   if (id) {
     const file = await resolveStoredFile(id);
     if (!file) return null;
-    const bytes = await fs.readFile(file.absolute);
-    return { bytes, mimeType: file.mimeType, name: file.originalName };
+    try {
+      const bytes = await fs.readFile(file.absolute);
+      return { bytes, mimeType: file.mimeType, name: file.originalName };
+    } catch {
+      return null;
+    }
   }
-  const relative = path.replace(/^\/+/, "");
-  if (!SAFE_PATH.test(relative) || relative.includes("..")) return null;
-  const upstream = await fetch(`${storageRoot()}/${relative}`, { redirect: "error" });
-  if (!upstream.ok) return null;
-  const type = (upstream.headers.get("content-type") || "").split(";")[0]?.trim().toLowerCase() || "";
-  if (!type.startsWith("image/") && type !== "application/pdf") return null;
-  const bytes = new Uint8Array(await upstream.arrayBuffer());
-  return { bytes, mimeType: type, name: relative.split("/").pop() || "file" };
+  const relative = normalizeMediaPath(rawPath).replace(/^\/+/, "");
+  if (!isSafeMediaPath(relative)) return null;
+  const localDisk = await resolveLocalDiskMedia(relative);
+  if (localDisk) return localDisk;
+  const remoteUrl = legacyStorageUrl(relative);
+  if (!remoteUrl) return null;
+  try {
+    const upstream = await fetch(remoteUrl, { redirect: "follow" });
+    if (!upstream.ok) return null;
+    const headerType = (upstream.headers.get("content-type") || "").split(";")[0]?.trim().toLowerCase() || "";
+    const type = headerType && headerType !== "application/octet-stream" ? headerType : mimeTypeForPath(relative);
+    const bytes = new Uint8Array(await upstream.arrayBuffer());
+    return { bytes, mimeType: type, name: relative.split("/").pop() || "file" };
+  } catch {
+    return null;
+  }
 }
 
 async function columnValue(candidateId: number, ref: OwnedFileRef): Promise<string | null> {

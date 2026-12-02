@@ -67,6 +67,7 @@ export async function RecordComposer({
         title={isEdit ? `Edit ${title}` : `Add ${title}`}
         description={isEdit ? "This record has no fields that can be edited." : "This module has no fields that can be added."}
         closeHref={closeHref}
+        panelClassName={isEdit ? undefined : "create-form"}
       >
         <div className="form-modal-form">
           <div className="form-modal-body">

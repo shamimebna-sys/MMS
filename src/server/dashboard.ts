@@ -310,6 +310,9 @@ async function readDashboard(db: DashboardSql, user: AccessUser): Promise<Dashbo
             COALESCE(to_char(anounce_date, 'YYYY-MM-DD'), '') AS date,
             COALESCE(file_path, '') AS file
      FROM announcements
+     WHERE btrim(COALESCE(status, '')) = 'A'
+       AND (anounce_date IS NULL OR anounce_date <= CURRENT_DATE)
+       AND (anounce_date_end IS NULL OR anounce_date_end >= CURRENT_DATE)
      ORDER BY anounce_date DESC NULLS LAST, id DESC
      LIMIT 8`,
   );

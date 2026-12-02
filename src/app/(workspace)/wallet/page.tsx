@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Upload } from "lucide-react";
 import { isImagePath } from "@/lib/media";
-import { saveWalletPayment } from "@/app/(workspace)/wallet/actions";
+import { saveWalletPaymentStateAction } from "@/app/(workspace)/wallet/actions";
+import { BreadFormShell } from "@/components/records/bread-form-shell";
 import { keepIdempotencyKey } from "@/lib/payment-idempotency";
 import { FormModal } from "@/components/records/form-modal";
+import { CreateSectionHeading } from "@/components/records/create-section";
 import { requireUser } from "@/server/current-user";
 import { loadWallet } from "@/server/wallet";
 
@@ -57,13 +59,20 @@ export default async function WalletPage({
       {query.saved ? <p className="record-success">Payment request saved.</p> : null}
 
       {paymentOpen ? (
-        <FormModal title="Add payment" description="Invoice, amount, account, and the document for this payment." closeHref={closeHref}>
-        <form action={saveWalletPayment} className="form-modal-form">
-          <input type="hidden" name="idempotency_key" value={keepIdempotencyKey(query.idempotency_key)} />
-          <div className="form-modal-body">
-            {query.error ? <p className="record-alert form-modal-alert">{query.error}</p> : null}
-            <section className="record-section">
-              <h2 className="record-section-title">Payment</h2>
+        <FormModal title="Add payment" description="Invoice, amount, account, and the document for this payment." closeHref={closeHref} panelClassName="create-form">
+        <BreadFormShell
+          action={saveWalletPaymentStateAction}
+          initialError={query.error}
+          className="form-modal-form"
+          bodyClassName="form-modal-body"
+          alertClassName="record-alert form-modal-alert"
+          footerClassName="form-modal-footer"
+          backHref={closeHref}
+          premium
+          hiddenInputs={<input type="hidden" name="idempotency_key" value={keepIdempotencyKey(query.idempotency_key)} />}
+        >
+            <section className="record-section" data-accent="payment">
+              <CreateSectionHeading sectionKey="payment" title="Payment" />
               <p className="record-section-copy">Invoice, amount, currency, and when the payment was made.</p>
               <div className="record-grid">
                 <label className="block">
@@ -102,8 +111,8 @@ export default async function WalletPage({
                 </label>
               </div>
             </section>
-            <section className="record-section">
-              <h2 className="record-section-title">Account</h2>
+            <section className="record-section" data-accent="account">
+              <CreateSectionHeading sectionKey="account" title="Account" />
               <p className="record-section-copy">Bank account, transaction number, and who received the payment.</p>
               <div className="record-grid">
                 <label className="block">
@@ -132,18 +141,23 @@ export default async function WalletPage({
                 </label>
               </div>
             </section>
-            <section className="record-section">
-              <h2 className="record-section-title">Documentation</h2>
+            <section className="record-section" data-accent="documentation">
+              <CreateSectionHeading sectionKey="documentation" title="Documentation" />
               <p className="record-section-copy">Optional cheque or transfer document and a short note.</p>
               <div className="record-grid">
                 <label className="record-span block">
                   <span className="record-label">Payment Document (Cheque)</span>
-                  <input
-                    name="cheque_file_path"
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,application/pdf"
-                    className="record-file"
-                  />
+                  <div className="record-file create-drop">
+                    <span className="create-drop-mark" aria-hidden="true">
+                      <Upload className="h-3.5 w-3.5" />
+                    </span>
+                    <input
+                      name="cheque_file_path"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                    />
+                    <p className="create-drop-note">JPG, PNG, WEBP, or PDF</p>
+                  </div>
                 </label>
                 <label className="record-span block">
                   <span className="record-label">Description</span>
@@ -151,16 +165,7 @@ export default async function WalletPage({
                 </label>
               </div>
             </section>
-          </div>
-          <div className="form-modal-footer">
-            <a href={closeHref} className="listing-btn">
-              Cancel
-            </a>
-            <button type="submit" className="record-save">
-              Save
-            </button>
-          </div>
-        </form>
+        </BreadFormShell>
         </FormModal>
       ) : null}
 

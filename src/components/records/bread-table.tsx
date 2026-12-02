@@ -3,8 +3,9 @@ import Link from "next/link";
 import type { BreadList } from "@/server/browse";
 import { isImagePath } from "@/lib/media";
 import { FileValue } from "@/components/media/file-value";
-import { ListingPager, ListingShell, StatusPill } from "@/components/records/listing-frame";
+import { ListingPager, ListingShell, savedNotice, StatusPill } from "@/components/records/listing-frame";
 import { addLabel, isStatusColumn, listingCountLabel, listingDescription } from "@/components/records/listing";
+import { PaymentApprovalButton } from "@/components/records/payment-approval-button";
 import { RowActions } from "@/components/records/row-actions";
 import { isStoredFileImageRef } from "@/components/records/user-listing-avatar";
 import { UserListingAvatar } from "@/components/records/user-listing-avatar-view";
@@ -47,6 +48,7 @@ export function BreadTable({
   exam = "",
   extraFor,
   embedded = false,
+  saved,
 }: {
   bread: BreadList;
   q: string;
@@ -59,11 +61,16 @@ export function BreadTable({
   exam?: string;
   extraFor?: (id: number) => Array<{ href: string; label: string }>;
   embedded?: boolean;
+  saved?: string;
 }) {
   const from = bread.total === 0 ? 0 : (bread.page - 1) * bread.pageSize + 1;
   const to = Math.min(bread.page * bread.pageSize, bread.total);
   const pages = Math.max(1, Math.ceil(bread.total / bread.pageSize));
   const filtered = Boolean(q) || bread.pageSize !== 10;
+  const notice = savedNotice(bread.title, saved);
+  const isPayments = bread.table === "payments" || bread.slug === "payments";
+  const isTeachers = bread.table === "teachers" || bread.slug === "teachers";
+  const statusColumn = isPayments ? bread.columns.find((column) => isStatusColumn(column.label)) : undefined;
 
   return (
     <ListingShell
@@ -71,6 +78,7 @@ export function BreadTable({
       title={bread.title}
       description={listingDescription(bread.slug, bread.title)}
       count={listingCountLabel(bread.title, from, to, bread.total)}
+      notice={notice ? <p className="record-success" role="status">{notice}</p> : null}
       action={
         canCreate ? (
           <Link href={createHref(bread.slug, bread.page, q, candidate, exam, bread.pageSize)} scroll={false} className="listing-cta">
@@ -151,7 +159,14 @@ export function BreadTable({
                     {bread.slug === "users" && isStoredFileImageRef(value) ? (
                       <UserListingAvatar src={value} />
                     ) : linkRows && canView && index === 0 && !isImagePath(value) ? (
-                      <Link href={`/records/${bread.slug}/${row.id}`} className="listing-id">
+                      <Link
+                        href={`/records/${bread.slug}/${row.id}`}
+                        className={
+                          isTeachers
+                            ? "inline-flex items-center rounded-md bg-sky-50 px-2 py-0.5 font-mono text-[12.5px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-600/20 transition-colors hover:bg-sky-100 dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-400/30"
+                            : "listing-id"
+                        }
+                      >
                         {value || "—"}
                       </Link>
                     ) : isStatusColumn(column.label) ? (
@@ -164,15 +179,25 @@ export function BreadTable({
               })}
               <td className="listing-actions-cell">
                 {linkRows ? (
-                  <RowActions
-                    slug={bread.slug}
-                    id={row.id}
-                    canEdit={canEdit}
-                    canDelete={canDelete}
-                    canView={canView}
-                    extra={extraFor?.(row.id)}
-                    appearance="icons"
-                  />
+                  isPayments ? (
+                    <div className="listing-row-actions">
+                      <PaymentApprovalButton
+                        id={row.id}
+                        status={statusColumn ? (row.cells[statusColumn.key] ?? "") : ""}
+                        canEdit={canEdit}
+                      />
+                    </div>
+                  ) : (
+                    <RowActions
+                      slug={bread.slug}
+                      id={row.id}
+                      canEdit={canEdit}
+                      canDelete={canDelete}
+                      canView={canView}
+                      extra={extraFor?.(row.id)}
+                      appearance="icons"
+                    />
+                  )
                 ) : null}
               </td>
             </tr>

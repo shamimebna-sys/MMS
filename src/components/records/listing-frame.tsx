@@ -2,10 +2,18 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { statusTone } from "@/components/records/listing";
 
+export function savedNotice(title: string, saved?: string): string | null {
+  if (saved === "created") return `${title} created successfully.`;
+  if (saved === "updated") return `${title} updated successfully.`;
+  if (saved === "1" || saved === "true") return `${title} saved successfully.`;
+  return null;
+}
+
 export function ListingShell({
   title,
   description,
   action,
+  notice,
   toolbar,
   count,
   footer,
@@ -15,6 +23,7 @@ export function ListingShell({
   title: string;
   description: string;
   action?: ReactNode;
+  notice?: ReactNode;
   toolbar: ReactNode;
   count: ReactNode;
   footer?: ReactNode;
@@ -30,6 +39,7 @@ export function ListingShell({
         </div>
         {action ? <div className="listing-actions">{action}</div> : null}
       </div>
+      {notice}
       {toolbar}
       <p className="listing-count">{count}</p>
       <div className="listing-table-wrap">

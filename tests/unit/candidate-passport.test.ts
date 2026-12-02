@@ -179,15 +179,15 @@ describe("candidate passport saves", () => {
     expect(conflictCall?.[1]).toEqual(["EK1", null]);
   });
 
-  it("stores a passport that differs by an internal space or by letter case", async () => {
+  it("normalizes passport spacing and letter case on save", async () => {
     const spaced = await saveBreadRecord(admin, "candidates", null, { name: "Spaced", passport_no: "A 12074719" }, null);
     const cased = await saveBreadRecord(admin, "candidates", null, { name: "Cased", passport_no: "ek1" }, null);
     expect(spaced).toBe(41);
     expect(cased).toBe(41);
     expect(writes().some((sql) => sql.startsWith('INSERT INTO "candidates"'))).toBe(true);
     const params = query.mock.calls.filter((call) => compact(String(call[0])).startsWith("INSERT")).map((call) => call[1]);
-    expect(params.some((bound) => (bound as unknown[]).includes("A 12074719"))).toBe(true);
-    expect(params.some((bound) => (bound as unknown[]).includes("ek1"))).toBe(true);
+    expect(params.some((bound) => (bound as unknown[]).includes("A12074719"))).toBe(true);
+    expect(params.some((bound) => (bound as unknown[]).includes("EK1"))).toBe(true);
   });
 
   it("allows an empty passport and does not lock", async () => {

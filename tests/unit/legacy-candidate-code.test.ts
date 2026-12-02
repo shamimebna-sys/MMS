@@ -188,9 +188,12 @@ describe("candidate create allocates the legacy code", () => {
   });
 
   it("does not replace the code when an existing candidate is edited", async () => {
-    await saveBreadRecord(admin, "candidates", 9, { name: "Existing", code: "1070041", agent_id: "7" }, null);
+    await saveBreadRecord(admin, "candidates", 9, { name: "Existing", code: "CHANGED", agent_id: "7" }, null);
     expect(statements().some((sql) => sql.includes("FROM agents") && sql.includes("FOR UPDATE"))).toBe(false);
-    expect(statements().some((sql) => sql.startsWith('UPDATE "candidates"'))).toBe(true);
+    const update = query.mock.calls.find((call) => /^UPDATE "candidates"/i.test(compact(String(call[0]))));
+    expect(update).toBeTruthy();
+    expect(compact(String(update?.[0]))).not.toContain('"code"');
+    expect(update?.[1]).not.toContain("CHANGED");
   });
 });
 

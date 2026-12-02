@@ -201,13 +201,56 @@ async function breadFields(type: LoadedType, flag: "browse" | "read"): Promise<F
     `SELECT field, type, display_name, details FROM data_rows WHERE data_type_id = $1 AND ${flag} = 1 ORDER BY "order", id`,
     [type.id],
   );
-  return result.rows as FieldRow[];
+  const rows = result.rows as FieldRow[];
+  if (type.table === "medicals" && flag === "browse") {
+    return rows.filter((row) => row.field !== "country_id");
+  }
+  if (type.table === "manpower_trainings") {
+    const order = new Map<string, number>([
+      ["training_start_date", 0],
+      ["training_end_date", 1],
+      ["certificate_issue_date", 2],
+      ["status", 3],
+      ["certificate_file_path", 4],
+      ["manpower_file_path", 5],
+      ["finger_print_file_path", 6],
+    ]);
+    return rows
+      .filter((row) => row.field !== "certificate_expire_date")
+      .map((row) =>
+        row.field === "traininig_end_date"
+          ? { ...row, field: "training_end_date", display_name: "Training End Date" }
+          : row,
+      )
+      .sort((a, b) => (order.get(a.field) ?? 999) - (order.get(b.field) ?? 999));
+  }
+  return rows;
 }
 
-function formatCell(label: string, value: unknown): string {
-  const text = value == null ? "" : String(value);
-  if (label === "Status" || label.endsWith(" Status")) return statusLabel(text);
-  return text.trim();
+function paymentStatusLabel(value: string): string {
+  const code = value.trim().toUpperCase();
+  if (code === "P") return "Pending";
+  if (code === "A") return "Approved";
+  if (code === "R") return "Rejected";
+  return value.trim();
+}
+
+function formatCell(label: string, value: unknown, table?: string): string {
+  const text = value == null ? "" : String(value).trim();
+  if (label === "Status" || label.endsWith(" Status")) {
+    return table === "payments" ? paymentStatusLabel(text) : statusLabel(text);
+  }
+  if (label.toLowerCase() === "balance" && (!text || text === "—")) return "0";
+  return text;
+}
+
+function latestSavedOrderSql(alias: string, own: Set<string>): string {
+  if (own.has("updated_at") && own.has("created_at")) {
+    return `COALESCE(${alias}.updated_at, ${alias}.created_at) DESC NULLS LAST, ${alias}.id DESC`;
+  }
+  if (own.has("updated_at")) return `${alias}.updated_at DESC NULLS LAST, ${alias}.id DESC`;
+  if (own.has("created_at")) return `${alias}.created_at DESC NULLS LAST, ${alias}.id DESC`;
+  return `${alias}.id DESC`;
 }
 
 export async function listBread(
@@ -262,7 +305,7 @@ export async function listBread(
      FROM ${quoteIdent(type.table)} t
      ${built.joins.join("\n")}
      WHERE ${where}
-     ORDER BY t.id DESC
+     ORDER BY ${latestSavedOrderSql("t", own)}
      LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`,
     listParams,
   );
@@ -273,7 +316,7 @@ export async function listBread(
     columns: built.selects.map((piece) => ({ key: piece.key, label: piece.label })),
     rows: (listed.rows as Array<Record<string, unknown>>).map((row) => ({
       id: Number(row.id),
-      cells: Object.fromEntries(built.selects.map((piece) => [piece.key, formatCell(piece.label, row[piece.key])])),
+      cells: Object.fromEntries(built.selects.map((piece) => [piece.key, formatCell(piece.label, row[piece.key], type.table)])),
     })),
     total: Number(count.rows[0]?.count ?? 0),
     page: safePage,
@@ -314,7 +357,7 @@ export async function readBread(user: AccessUser, slug: string, id: number): Pro
     slug: type.slug,
     table: type.table,
     id,
-    fields: built.selects.map((piece) => ({ label: piece.label, value: formatCell(piece.label, row[piece.key]) })),
+    fields: built.selects.map((piece) => ({ label: piece.label, value: formatCell(piece.label, row[piece.key], type.table) })),
   };
 }
 

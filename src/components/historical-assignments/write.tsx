@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/server/current-user";
 import { createAssignmentAction, replaceAssignmentAction } from "@/app/(workspace)/historical-assignments/actions";
 
 const NOTICES: Record<string, string> = {
+  saved: "Historical assignment saved successfully.",
   forbidden: "You cannot change historical assignments.",
   invalid_category: "Only an Agent, Sub-Agent, Agencier, or Companier assignment can be created or reassigned here.",
   invalid_candidate: "That candidate record was not found.",
@@ -100,5 +101,6 @@ function Notice({ code }: { code?: string }) {
   if (!code) return null;
   const text = NOTICES[code];
   if (!text) return null;
+  if (code === "saved") return <p className="record-success" role="status">{text}</p>;
   return <p className="px-1 pb-3 text-sm text-red-700">{text}</p>;
 }

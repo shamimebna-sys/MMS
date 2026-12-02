@@ -162,7 +162,7 @@ export async function listCandidateBoard(user: AccessUser, filters: CandidateFil
   const [countResult, rowsResult, groups, agents, agencies, companies, positions] = await Promise.all([
     pool.query(`SELECT COUNT(*)::int AS count FROM candidates c WHERE ${where.sql}`, where.params),
     pool.query(
-      `SELECT ${SELECT_LIST} ${FROM} WHERE ${where.sql} ORDER BY c.id DESC LIMIT ${CANDIDATE_PAGE_SIZE} OFFSET ${(page - 1) * CANDIDATE_PAGE_SIZE}`,
+      `SELECT ${SELECT_LIST} ${FROM} WHERE ${where.sql} ORDER BY COALESCE(c.updated_at, c.created_at) DESC NULLS LAST, c.id DESC LIMIT ${CANDIDATE_PAGE_SIZE} OFFSET ${(page - 1) * CANDIDATE_PAGE_SIZE}`,
       where.params,
     ),
     options(

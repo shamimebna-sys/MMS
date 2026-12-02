@@ -2,7 +2,10 @@ import { isImagePath, mediaUrl, storedFiles } from "@/lib/media";
 
 export function FileValue({ value, className = "h-16 w-12 rounded-lg object-cover" }: { value: string; className?: string }) {
   const files = storedFiles(value);
-  if (files.length === 0) return value ? value : "—";
+  if (files.length === 0) {
+    const text = (value ?? "").trim();
+    return text && text !== "[]" && text !== "{}" ? text : "—";
+  }
   return (
     <span className="flex flex-wrap items-center gap-2">
       {files.map((file) => {

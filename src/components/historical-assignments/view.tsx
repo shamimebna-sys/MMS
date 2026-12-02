@@ -142,7 +142,7 @@ export function AssignmentList({
                 <ExactTime value={row.closedAt} />
               </td>
               <td>
-                <Link href={`/historical-assignments/${row.id}`} className="listing-btn">
+                <Link href={`/historical-assignments/${row.id}`} className="listing-btn listing-btn-view">
                   View
                 </Link>
               </td>

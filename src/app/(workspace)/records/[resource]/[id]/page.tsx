@@ -81,14 +81,15 @@ export default async function RecordDetailPage({
     return <p className="text-sm text-muted">You do not have access to this record.</p>;
   }
   if (resource?.slug === "candidates") {
+    let visible: boolean | null = null;
     try {
-      const visible = await readCandidateDetailAccess(user, numericId);
-      if (visible === true) return <CandidateInside id={numericId} stamp={query.stamp === "Y"} error={query.error} />;
-      if (visible === false) notFound();
+      visible = await readCandidateDetailAccess(user, numericId);
     } catch (error) {
       if (!(error instanceof Error) || !error.message.includes("access")) throw error;
       return <p className="text-sm text-muted">You do not have access to this module.</p>;
     }
+    if (visible === true) return <CandidateInside id={numericId} stamp={query.stamp === "Y"} error={query.error} />;
+    if (visible === false) notFound();
   }
   let bread: Awaited<ReturnType<typeof readBread>> = null;
   try {

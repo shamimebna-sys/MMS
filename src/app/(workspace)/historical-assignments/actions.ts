@@ -22,7 +22,7 @@ export async function createAssignmentAction(formData: FormData) {
     if (result.code === "unauthenticated") redirect("/login");
     redirect(`/historical-assignments?notice=${result.code}`);
   }
-  redirect(`/historical-assignments/${result.assignment.id}`);
+  redirect("/historical-assignments?notice=saved");
 }
 
 export async function replaceAssignmentAction(formData: FormData) {
@@ -47,7 +47,7 @@ export async function replaceAssignmentAction(formData: FormData) {
     const id = typeof assignmentId === "string" ? assignmentId : "";
     redirect(`/historical-assignments/${encodeURIComponent(id)}?notice=${result.code}`);
   }
-  redirect(`/historical-assignments/${result.assignment.id}`);
+  redirect("/historical-assignments?notice=saved");
 }
 
 function field(value: FormDataEntryValue | null): unknown {

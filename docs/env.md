@@ -16,6 +16,6 @@ Copy `.env.example` to `.env`. Do not commit `.env`.
 | `UPLOAD_DIR` | Upload root, default `./data/uploads` |
 | `APP_URL` | Absolute app URL used in reset links |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Outbound mail. Empty host stores reset messages as local files |
-| `PDF_FONT_PATH` | Optional TrueType font. Falls back to `assets/fonts/Roboto-Regular.ttf`, then Windows Arial |
+| `PDF_FONT_PATH` | Optional TrueType font override. Falls back to `assets/fonts/Roboto-Regular.ttf`, `pdfmake`'s bundled `Roboto-Regular.ttf`, Linux system fonts (`DejaVuSans` / `LiberationSans`), or Windows Arial |
 
 `data/db-password.local.txt` and `data/bootstrap-admin.local.txt` are gitignored with the rest of `data/`.

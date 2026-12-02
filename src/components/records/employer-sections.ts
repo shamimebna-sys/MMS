@@ -30,6 +30,12 @@ export const EMPLOYER_SECTIONS: readonly EmployerSection[] = [
     description: "Gender, blood group, and the status stored on this record.",
     names: ["gender", "blood_group", "status"],
   },
+  {
+    key: "access",
+    title: "User Access",
+    description: "Login credentials and employer portal access.",
+    names: ["username", "password", "password_confirmation"],
+  },
 ] as const;
 
 export type PlacedEmployerField<T> = { field: T; index: number };

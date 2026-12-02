@@ -16,7 +16,7 @@ export default async function CandidateHomePage() {
   if (!user) redirect("/login");
   if (!isCandidateRole(user.roleName)) redirect("/dashboard");
   if (user.candidateId == null) redirect("/dashboard");
-  const [portal, notices] = await Promise.all([loadCandidatePortal(user.candidateId), loadCandidateNotices(user.id)]);
+  const [portal, notices] = await Promise.all([loadCandidatePortal(user.candidateId), loadCandidateNotices(user.id, user.candidateId)]);
   if (!portal) return null;
   return <PortalView portal={portal} notices={notices} />;
 }

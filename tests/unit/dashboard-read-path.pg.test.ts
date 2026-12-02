@@ -191,7 +191,7 @@ describe("dashboard metric read path (PostgreSQL integration, isolated mms_test 
         end_time text
       );
       CREATE TABLE ${schema}.exams (id integer PRIMARY KEY, name text, exam_date date, exam_time text);
-      CREATE TABLE ${schema}.announcements (id integer PRIMARY KEY, topic text, anounce_date date, file_path text);
+      CREATE TABLE ${schema}.announcements (id integer PRIMARY KEY, topic text, anounce_date date, anounce_date_end date, status char(5), file_path text);
       CREATE TABLE ${schema}.payments (
         id integer PRIMARY KEY,
         type text,
@@ -236,8 +236,8 @@ describe("dashboard metric read path (PostgreSQL integration, isolated mms_test 
       INSERT INTO ${schema}.exams (id, name, exam_date, exam_time) VALUES
         (1, 'Panel', CURRENT_DATE, '10:00'),
         (2, 'Old panel', CURRENT_DATE - 1, '10:00');
-      INSERT INTO ${schema}.announcements (id, topic, anounce_date, file_path)
-      SELECT g, 'Topic ' || g, DATE '2026-01-01' + g, 'note-' || g FROM generate_series(1, 9) AS g;
+      INSERT INTO ${schema}.announcements (id, topic, anounce_date, anounce_date_end, status, file_path)
+      SELECT g, 'Topic ' || g, DATE '2026-01-01' + g, NULL, 'A', 'note-' || g FROM generate_series(1, 9) AS g;
       INSERT INTO ${schema}.payments (id, type, amount, candidate_id, agent_id) VALUES
         (1, 'fee', 10, 1, 1),
         (2, 'fee', 5, 3, 2),

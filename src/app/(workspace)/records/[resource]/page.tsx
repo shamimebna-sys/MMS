@@ -12,7 +12,7 @@ import { canBrowseTable, canMutateTable, hasFullAccess, hasGrant } from "@/lib/a
 import { pool } from "@/lib/db";
 import { BreadTable } from "@/components/records/bread-table";
 import { RecordComposer } from "@/components/records/record-composer";
-import { ListingPager, ListingShell, StatusPill } from "@/components/records/listing-frame";
+import { ListingPager, ListingShell, savedNotice, StatusPill } from "@/components/records/listing-frame";
 import { addLabel, columnHeading, isStatusColumn, listingDescription } from "@/components/records/listing";
 import { CandidateFile } from "@/components/records/candidate-file";
 import { CandidateBoard } from "@/components/records/candidate-board";
@@ -72,7 +72,7 @@ export default async function ResourceListPage({
   searchParams,
 }: {
   params: Promise<{ resource: string }>;
-  searchParams: Promise<{ q?: string; page?: string; size?: string; field?: string; group?: string; agent?: string; agency?: string; company?: string; position?: string; candidate?: string; exam?: string; create?: string; edit?: string; error?: string; invoice?: string; ticket_invoice?: string; idempotency_key?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; size?: string; field?: string; group?: string; agent?: string; agency?: string; company?: string; position?: string; candidate?: string; exam?: string; create?: string; edit?: string; error?: string; saved?: string; invoice?: string; ticket_invoice?: string; idempotency_key?: string }>;
 }) {
   const { resource: slug } = await params;
   const query = await searchParams;
@@ -117,6 +117,7 @@ export default async function ResourceListPage({
           canDelete={canMutateTable(user, resource.table, "delete")}
           options={board.options}
           showGroupAndAgent={user.roleName !== "Agency" && user.roleName !== "Agencier"}
+          saved={query.saved}
         />
         {formOverlay("candidates", query, closeHref("candidates", query))}
       </>
@@ -181,7 +182,11 @@ export default async function ResourceListPage({
         canView={(bread.table !== "settings" || hasGrant(user, "read_settings")) && (bread.table !== "arcs" || canOperateArc(user, "read")) && (bread.table !== "invoice_money_receipts" || canOperateMoneyReceipt(user, "read")) && (bread.table !== "sub_agent_payment_requests" || canOperateSubAgentPaymentRequest(user, "read")) && (bread.table !== "class_schedules" || canOperateClassSchedule(user, "read")) && (bread.table !== "euro_to_bdt_rates" || canOperateEuroToBdtRate(user, "read")) && (bread.table !== "currencies" || canOperateCurrency(user, "read")) && (bread.table !== "ticket_invoice_money_receipts" || canOperateTicketInvoiceMoneyReceipt(user, "read"))}
         linkRows={bread.table !== "media" && (bread.table !== "settings" || hasGrant(user, "read_settings") || hasGrant(user, "edit_settings"))}
         embedded={Boolean(file && step)}
+        saved={query.saved}
         extraFor={(id) => {
+          if (bread.table === "teachers") {
+            return [{ href: `/records/teachers/${id}/schedule`, label: "Schedule" }];
+          }
           if (bread.slug === "exams" && canBrowseTable(user, "exam_results")) {
             return [{ href: `/records/exam-results?exam=${id}`, label: "Result" }];
           }
@@ -238,6 +243,7 @@ export default async function ResourceListPage({
   const search = q ? `&q=${encodeURIComponent(q)}` : "";
 
   const matchLabel = result.totalCapped > 1000 ? "More than 1000 matches." : `${result.totalCapped} matches.`;
+  const fallbackNotice = savedNotice(resource.title, query.saved);
 
   return (
     <>
@@ -245,6 +251,7 @@ export default async function ResourceListPage({
       title={resource.title}
       description={listingDescription(resource.slug, resource.title)}
       count={`Page ${page}. ${matchLabel} ${PAGE_SIZE} rows per page.`}
+      notice={fallbackNotice ? <p className="record-success" role="status">{fallbackNotice}</p> : null}
       action={
         <>
           <Link href={`/api/exports/excel?resource=${resource.slug}&q=${encodeURIComponent(q)}`} className="listing-btn">

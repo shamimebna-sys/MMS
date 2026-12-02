@@ -1,10 +1,18 @@
-import { ArrowLeft, Briefcase, CircleDot, ClipboardList, FileText, IdCard, KeyRound, Layers, MapPin, Phone, Ruler, Upload, UserRound, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Upload } from "lucide-react";
 import { FileValue } from "@/components/media/file-value";
+import { storedFiles } from "@/lib/media";
+import { BreadFormShell, type FormActionState } from "@/components/records/bread-form-shell";
+import { CreateSectionHeading } from "@/components/records/create-section";
 import { DigitPhoneInput } from "@/components/records/digit-phone-input";
 import { arrangeCandidateFields } from "@/components/records/candidate-sections";
+import { arrangeEmployeeCreateFields } from "@/components/records/employee-sections";
 import { EmployerForm } from "@/components/records/employer-form";
+import { FileDropzone } from "@/components/records/file-dropzone";
 import { FormModal } from "@/components/records/form-modal";
 import { arrangeRecordFields, recordSectionCopy } from "@/components/records/form-sections";
+import { PassportInput } from "@/components/records/passport-input";
+import { arrangePaymentCreateFields } from "@/components/records/payment-sections";
+import { arrangeTeacherFields } from "@/components/records/teacher-sections";
 import { RecordSaveButton } from "@/components/records/record-save-button";
 import { RoleSelect } from "@/components/records/role-select";
 import { UserAccountForm } from "@/components/records/user-account-form";
@@ -15,33 +23,39 @@ import { redirect, unstable_rethrow } from "next/navigation";
 
 const LONG_LIST = 8;
 
-const CANDIDATE_SECTION_ICONS: Record<string, LucideIcon> = {
-  basic: UserRound,
-  identity: IdCard,
-  contact: Phone,
-  documents: FileText,
-  address: MapPin,
-  relations: Briefcase,
-  experience: ClipboardList,
-  physical: Ruler,
-  access: KeyRound,
-  status: CircleDot,
-  details: Layers,
-};
-
 function isCandidateCreate(slug: string, id?: number): boolean {
   return id == null && (slug === "candidates" || slug === "candidate");
 }
 
+function isEmployeeCreate(slug: string, id?: number): boolean {
+  return id == null && (slug === "employees" || slug === "employee");
+}
+
+function isAgentCreate(slug: string, id?: number): boolean {
+  return id == null && (slug === "agents" || slug === "agent");
+}
+
+function isPaymentCreate(slug: string, id?: number): boolean {
+  return id == null && (slug === "payments" || slug === "payment");
+}
+
+function isTeacherRecord(slug: string): boolean {
+  return slug === "teachers" || slug === "teacher";
+}
+
+const AGENT_REQUIRED_FIELDS = new Set(["name", "email"]);
+
 function FormSections({
   slug,
   isEdit,
-  rich = false,
+  premium = false,
+  employeeCreate = false,
   sections,
 }: {
   slug: string;
   isEdit: boolean;
-  rich?: boolean;
+  premium?: boolean;
+  employeeCreate?: boolean;
   sections: Array<{
     key: string;
     title: string;
@@ -50,24 +64,22 @@ function FormSections({
     items: Array<{ field: FormField; index: number }>;
   }>;
 }) {
-  return sections.map((section) => {
-    const Icon = rich ? CANDIDATE_SECTION_ICONS[section.key] : undefined;
+  return sections.map((section, sectionIndex) => {
     return (
-      <section key={section.key} className="record-section" data-accent={rich ? section.key : undefined}>
-        {Icon ? (
-          <div className="record-section-heading">
-            <span className="record-section-icon">
-              <Icon className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <h2 className="record-section-title">{section.title}</h2>
-          </div>
-        ) : (
-          <h2 className="record-section-title">{section.title}</h2>
-        )}
+      <section key={`${section.key}-${sectionIndex}`} className="record-section" data-accent={premium ? section.key : undefined}>
+        {premium ? <CreateSectionHeading sectionKey={section.key} title={section.title} /> : <h2 className="record-section-title">{section.title}</h2>}
         <p className="record-section-copy">{section.description}</p>
         <div className="record-grid">
           {section.items.map(({ field, index }) => (
-            <RecordField key={`${field.name}-${index}`} slug={slug} field={field} isEdit={isEdit} fileInGrid={section.documents} richFile={rich} />
+            <RecordField
+              key={`${field.name}-${index}`}
+              slug={slug}
+              field={field}
+              isEdit={isEdit}
+              fileInGrid={section.documents}
+              premiumFile={premium}
+              employeeCreate={employeeCreate}
+            />
           ))}
         </div>
       </section>
@@ -92,24 +104,32 @@ function RecordField({
   field,
   isEdit,
   fileInGrid = false,
-  richFile = false,
+  premiumFile = false,
+  employeeCreate = false,
 }: {
   slug: string;
   field: FormField;
   isEdit: boolean;
   fileInGrid?: boolean;
-  richFile?: boolean;
+  premiumFile?: boolean;
+  employeeCreate?: boolean;
 }) {
   const id = fieldControlId(slug, field);
   const wide = field.input === "textarea" || (field.input === "file" && !fileInGrid);
+  const autoCodeRecord = slug === "employees" || slug === "employee" || slug === "agents" || slug === "agent" || isTeacherRecord(slug);
+  const employeeCode = isEdit && autoCodeRecord && field.name === "code" && field.readOnly === true;
+  const generatedCode = !isEdit && autoCodeRecord && field.name === "code" && field.readOnly === true;
+  const isCandidateRecord = slug === "candidates" || slug === "candidate";
+  const showRequiredStar = (field.required && field.name !== "code") || ((isTeacherRecord(slug) || isCandidateRecord) && field.name === "code");
+  const hintId = field.hint ? `${id}-hint` : undefined;
+  const fileClass = premiumFile ? "record-file create-drop" : "record-file";
 
   return (
     <div className={wide ? "record-span" : undefined}>
       <label htmlFor={id} className="record-label">
         {field.label}
-        {field.required ? (
-          <span className="record-required" aria-label="required">
-            {" "}
+        {showRequiredStar ? (
+          <span className="record-required text-red-600 font-bold ml-1" aria-hidden="true">
             *
           </span>
         ) : null}
@@ -119,7 +139,27 @@ function RecordField({
         <textarea id={id} name={field.name} defaultValue={field.value} required={field.required} rows={4} className="control" />
       ) : null}
 
-      {field.input === "select" && searchableSelect(field) ? (
+      {field.input === "select" && field.multiple ? (
+        <>
+          <select
+            id={id}
+            name={field.name}
+            multiple
+            defaultValue={field.value ? field.value.split(",").filter(Boolean) : []}
+            required={field.required}
+            className="control h-auto min-h-[7.5rem] py-1.5"
+          >
+            {field.options.map((option) => (
+              <option key={`${field.name}-${option.value}`} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <p className="record-hint">Hold Ctrl / Cmd to select multiple groups. Leave empty for all groups.</p>
+        </>
+      ) : null}
+
+      {field.input === "select" && !field.multiple && searchableSelect(field) ? (
         <RoleSelect
           id={id}
           name={field.name}
@@ -134,7 +174,7 @@ function RecordField({
         />
       ) : null}
 
-      {field.input === "select" && !searchableSelect(field) ? (
+      {field.input === "select" && !field.multiple && !searchableSelect(field) ? (
         <select id={id} name={field.name} defaultValue={field.value} required={field.required} className="control">
           <option value="">{field.required ? "Select an option" : "— None —"}</option>
           {field.options.map((option) => (
@@ -160,34 +200,72 @@ function RecordField({
       ) : null}
 
       {field.input === "file" ? (
-        <div className={richFile ? "record-file candidate-drop" : "record-file"}>
-          {field.value ? (
-            <div className="mb-3">
-              <FileValue value={field.value} className="h-28 w-24 rounded-lg object-cover" />
-            </div>
-          ) : null}
-          {richFile ? (
-            <span className="candidate-drop-mark" aria-hidden="true">
-              <Upload className="h-4 w-4" />
-            </span>
-          ) : null}
-          <input
-            id={id}
-            type="file"
-            name={field.name}
-            accept={field.accept === null ? undefined : field.accept ?? "image/jpeg,image/png,image/webp,application/pdf"}
-            className="text-[12.5px] text-[var(--rc-heading)] file:mr-3 file:rounded-md file:border file:border-[var(--rc-line)] file:bg-[var(--rc-card)] file:px-3 file:py-1.5 file:text-[12px] file:font-medium file:text-[var(--rc-heading)]"
-          />
-          {richFile && field.accept !== null ? <p className="candidate-drop-note">{field.accept === "image/*" ? "Image files" : "JPG, PNG, WEBP, or PDF"}</p> : null}
-        </div>
+        employeeCreate ? (
+          <div>
+            {storedFiles(field.value).length > 0 ? (
+              <div className="mb-3">
+                <FileValue value={field.value} className="h-28 w-24 rounded-lg object-cover" />
+              </div>
+            ) : null}
+            <FileDropzone
+              id={id}
+              name={field.name}
+              accept={field.accept === null ? undefined : field.accept ?? "image/jpeg,image/png,image/webp,application/pdf"}
+              required={field.required}
+              helperText={field.accept === null ? null : field.accept === "image/*" ? "Image files" : "JPG, PNG, WEBP, or PDF"}
+            />
+          </div>
+        ) : (
+          <div className={fileClass}>
+            {storedFiles(field.value).length > 0 ? (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <FileValue value={field.value} className="h-28 w-24 rounded-lg object-cover" />
+                {isEdit ? (
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11.5px] font-medium text-rose-700 hover:bg-rose-100">
+                    <input type="checkbox" name={`__clear_${field.name}`} value="1" className="h-3.5 w-3.5 accent-rose-600" />
+                    <span>Remove</span>
+                  </label>
+                ) : null}
+              </div>
+            ) : null}
+            {premiumFile ? (
+              <span className="create-drop-mark" aria-hidden="true">
+                <Upload className="h-3.5 w-3.5" />
+              </span>
+            ) : null}
+            <input
+              id={id}
+              type="file"
+              name={field.name}
+              accept={field.accept === null ? undefined : field.accept ?? "image/jpeg,image/png,image/webp,application/pdf"}
+              className="text-[12.5px] text-[var(--rc-heading)] file:mr-3 file:rounded-md file:border file:border-[var(--rc-line)] file:bg-[var(--rc-card)] file:px-3 file:py-1.5 file:text-[12px] file:font-medium file:text-[var(--rc-heading)]"
+            />
+            {premiumFile && field.accept !== null ? (
+              <p className="create-drop-note">{field.accept === "image/*" ? "Image files" : "JPG, PNG, WEBP, or PDF"}</p>
+            ) : null}
+          </div>
+        )
       ) : null}
 
       {field.input !== "textarea" && field.input !== "select" && field.input !== "checkbox" && field.input !== "file" ? (
         field.maxLength != null && field.name.endsWith("mobile") ? (
           <DigitPhoneInput id={id} name={field.name} defaultValue={field.value} required={field.required} maxLength={field.maxLength} />
+        ) : field.name === "passport_no" ? (
+          <PassportInput id={id} name={field.name} defaultValue={field.value} placeholder={field.placeholder} required={field.required} maxLength={field.maxLength} />
+        ) : generatedCode ? (
+          <div className="employee-code-field">
+            <input id={id} type={field.input} name={field.name} defaultValue={field.value} placeholder={field.placeholder} required={field.required} readOnly aria-readonly="true" aria-describedby={hintId} maxLength={field.maxLength} autoComplete="off" className="control employee-code-generated" />
+            <span className="employee-code-mark">Auto</span>
+          </div>
         ) : (
-          <input id={id} type={field.input} name={field.name} defaultValue={field.value} placeholder={field.placeholder} required={field.required} readOnly={field.readOnly} maxLength={field.maxLength} className="control" />
+          <input id={id} type={field.input} name={field.name} defaultValue={field.value} placeholder={field.placeholder} required={field.required} readOnly={field.readOnly} aria-readonly={field.readOnly ? true : undefined} aria-describedby={hintId} maxLength={field.maxLength} autoComplete={employeeCode || field.name === "username" ? "off" : field.input === "password" ? "new-password" : undefined} className={employeeCode ? "control employee-code-auto" : "control"} />
         )
+      ) : null}
+
+      {field.hint ? (
+        <p id={hintId} className="record-hint">
+          {field.hint}
+        </p>
       ) : null}
 
       {field.input === "password" && isEdit && !field.required ? (
@@ -228,7 +306,7 @@ export function BreadForm({
         title={title}
         fields={fields}
         backHref={backHref}
-        action={saveBreadFormAction}
+        action={saveBreadFormStateAction}
         error={error}
         modal={modal || !embedded}
       />
@@ -244,7 +322,7 @@ export function BreadForm({
         backHref={backHref}
         heading={heading}
         stamp={stamp}
-        action={saveBreadFormAction}
+        action={saveBreadFormStateAction}
         error={error}
         modal={modal || !embedded}
       />
@@ -255,24 +333,85 @@ export function BreadForm({
   const pageSub = heading ? "Candidate file" : isEdit ? "Edit record" : "New record";
   const description = isEdit ? `Update the ${title.toLowerCase()} details and save when you are finished.` : `Fill in the details to add a new ${title.toLowerCase()}.`;
   const creatingCandidate = isCandidateCreate(slug, id);
+  const creatingEmployee = isEmployeeCreate(slug, id);
+  const creatingAgent = isAgentCreate(slug, id);
+  const creatingPayment = isPaymentCreate(slug, id);
+  const teacherRecord = isTeacherRecord(slug);
+  const creatingTeacher = !isEdit && teacherRecord;
+  const creatingPremium = !isEdit;
+  const candidateForm = slug === "candidates" || slug === "candidate";
+  const baseFormClass = creatingEmployee ? "record-card create-form employee-create" : creatingPremium ? "record-card create-form" : "record-card";
+  const formClass = candidateForm ? `${baseFormClass} candidate-vibrant` : baseFormClass;
+  const panelClass = creatingEmployee ? "create-form employee-create" : creatingPremium ? "create-form" : undefined;
+  const employeeFields: FormField[] = creatingEmployee
+    ? [
+        ...fields,
+        { name: "username", label: "Username", input: "text", required: false, multiple: false, options: [], value: "", placeholder: "employee@company.com", hint: "Used to sign in on the login page." },
+        { name: "password", label: "Password", input: "password", required: false, multiple: false, options: [], value: "" },
+        { name: "password_confirmation", label: "Re-Password", input: "password", required: false, multiple: false, options: [], value: "" },
+      ]
+    : creatingAgent
+      ? [
+          ...fields.map((field) =>
+            AGENT_REQUIRED_FIELDS.has(field.name)
+              ? { ...field, required: true, placeholder: field.name === "code" ? (field.placeholder ?? "#######") : field.placeholder }
+              : field,
+          ),
+          { name: "username", label: "Username", input: "text", required: false, multiple: false, options: [], value: "", placeholder: "agent@company.com", hint: "Used to sign in on the login page." },
+          { name: "password", label: "Password", input: "password", required: false, multiple: false, options: [], value: "" },
+          { name: "password_confirmation", label: "Re-Password", input: "password", required: false, multiple: false, options: [], value: "" },
+        ]
+      : creatingTeacher
+        ? [
+            ...fields.map((field) => (field.name === "status" && !field.value ? { ...field, value: "A" } : field)),
+            { name: "username", label: "Username", input: "text", required: false, multiple: false, options: [], value: "", placeholder: "teacher@company.com", hint: "Used to sign in on the login page." },
+            { name: "password", label: "Password", input: "password", required: false, multiple: false, options: [], value: "" },
+            { name: "password_confirmation", label: "Re-Password", input: "password", required: false, multiple: false, options: [], value: "" },
+          ]
+        : fields;
+  const employeeArrangement = creatingEmployee ? arrangeEmployeeCreateFields(employeeFields) : null;
   const candidateArrangement = creatingCandidate ? arrangeCandidateFields(fields) : null;
-  const genericArrangement = creatingCandidate ? null : arrangeRecordFields(fields);
-  const hidden = (candidateArrangement ?? genericArrangement)!.hidden;
-  const sections = candidateArrangement
-    ? candidateArrangement.sections.map((section) => ({
+  const paymentArrangement = creatingPayment ? arrangePaymentCreateFields(fields) : null;
+  const teacherArrangement = teacherRecord ? arrangeTeacherFields(employeeFields) : null;
+  const genericArrangement = creatingEmployee || creatingCandidate || creatingPayment || teacherRecord ? null : arrangeRecordFields(employeeFields);
+  const hidden = (employeeArrangement ?? candidateArrangement ?? paymentArrangement ?? teacherArrangement ?? genericArrangement)!.hidden;
+  const sections = employeeArrangement
+    ? employeeArrangement.sections.map((section) => ({
         key: section.key,
         title: section.title,
         description: section.description,
-        documents: section.key === "documents",
+        documents: section.items.some((item) => item.field.input === "file"),
         items: section.items,
       }))
-    : genericArrangement!.sections.map((section) => ({
-        key: section.key,
-        documents: false,
-        items: section.items,
-        ...recordSectionCopy(section.key),
-      }));
-  const saveButton = creatingCandidate ? <RecordSaveButton /> : <button type="submit" className="record-save">Save</button>;
+    : candidateArrangement
+      ? candidateArrangement.sections.map((section) => ({
+          key: section.key,
+          title: section.title,
+          description: section.description,
+          documents: section.key === "documents",
+          items: section.items,
+        }))
+      : paymentArrangement
+        ? paymentArrangement.sections
+        : teacherArrangement
+          ? teacherArrangement.sections
+          : genericArrangement!.sections.map((section) => ({
+          key: section.key,
+          documents: false,
+          items: section.items,
+          ...recordSectionCopy(section.key),
+        }));
+  const hiddenInputs = (
+    <>
+      <input type="hidden" name="slug" value={slug} />
+      {id != null ? <input type="hidden" name="id" value={id} /> : null}
+      {stamp ? <input type="hidden" name="stamp" value="Y" /> : null}
+      <input type="hidden" name="return_to" value={backHref} />
+      {hidden.map(({ field, index }) => (
+        <input key={`${field.name}-${index}`} type="hidden" name={field.name} value={field.value} />
+      ))}
+    </>
+  );
 
   const sheet = (
     <>
@@ -287,24 +426,19 @@ export function BreadForm({
           Back
         </a>
       </header>
-      {error ? <p className="record-alert">{error}</p> : null}
-      <form action={saveBreadFormAction} className={creatingCandidate ? "record-card candidate-create" : "record-card"}>
-        <input type="hidden" name="slug" value={slug} />
-        {id != null ? <input type="hidden" name="id" value={id} /> : null}
-        {stamp ? <input type="hidden" name="stamp" value="Y" /> : null}
-        {hidden.map(({ field, index }) => (
-          <input key={`${field.name}-${index}`} type="hidden" name={field.name} value={field.value} />
-        ))}
-        <div className="record-card-body">
-          <FormSections slug={slug} isEdit={isEdit} rich={creatingCandidate} sections={sections} />
-        </div>
-        <div className="record-footer">
-          <a href={backHref} className="listing-btn">
-            Cancel
-          </a>
-          {saveButton}
-        </div>
-      </form>
+      <BreadFormShell
+        action={saveBreadFormStateAction}
+        initialError={error}
+        className={formClass}
+        bodyClassName="record-card-body"
+        alertClassName="record-alert mb-4"
+        footerClassName="record-footer"
+        backHref={backHref}
+        premium={creatingPremium || candidateForm}
+        hiddenInputs={hiddenInputs}
+      >
+        <FormSections slug={slug} isEdit={isEdit} premium={creatingPremium || candidateForm} employeeCreate={creatingEmployee} sections={sections} />
+      </BreadFormShell>
     </>
   );
 
@@ -312,40 +446,68 @@ export function BreadForm({
   if (!modal) return <section className="record-canvas">{sheet}</section>;
 
   return (
-    <FormModal title={pageHeading} description={description} closeHref={backHref} panelClassName={creatingCandidate ? "candidate-create" : undefined}>
-      <form action={saveBreadFormAction} className="form-modal-form">
-        <input type="hidden" name="slug" value={slug} />
-        {id != null ? <input type="hidden" name="id" value={id} /> : null}
-        {stamp ? <input type="hidden" name="stamp" value="Y" /> : null}
-        {hidden.map(({ field, index }) => (
-          <input key={`${field.name}-${index}`} type="hidden" name={field.name} value={field.value} />
-        ))}
-        <div className="form-modal-body">
-          {error ? (
-            <p className="record-alert form-modal-alert" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <FormSections slug={slug} isEdit={isEdit} rich={creatingCandidate} sections={sections} />
-        </div>
-        <div className="form-modal-footer">
-          <a href={backHref} className="listing-btn">
-            Cancel
-          </a>
-          {saveButton}
-        </div>
-      </form>
+    <FormModal title={pageHeading} description={description} closeHref={backHref} panelClassName={panelClass}>
+      <BreadFormShell
+        action={saveBreadFormStateAction}
+        initialError={error}
+        className="form-modal-form"
+        bodyClassName="form-modal-body"
+        alertClassName="record-alert form-modal-alert"
+        footerClassName="form-modal-footer"
+        backHref={backHref}
+        premium={creatingPremium || candidateForm}
+        hiddenInputs={hiddenInputs}
+      >
+        <FormSections slug={slug} isEdit={isEdit} premium={creatingPremium || candidateForm} employeeCreate={creatingEmployee} sections={sections} />
+      </BreadFormShell>
     </FormModal>
   );
+}
+
+const TRANSIENT_LIST_PARAMS = ["create", "edit", "error", "stamp", "idempotency_key", "page"] as const;
+
+export function postSaveListHref(slug: string, isEdit: boolean, returnTo: string | null): string {
+  const basePath = `/records/${slug}`;
+  let target = new URL(basePath, "http://mms.local");
+  if (returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//")) {
+    try {
+      const parsed = new URL(returnTo, "http://mms.local");
+      if (parsed.origin === "http://mms.local" && parsed.pathname === basePath) {
+        target = parsed;
+      }
+    } catch {
+      // Fall back to the base list path when return_to is malformed.
+    }
+  }
+  for (const key of TRANSIENT_LIST_PARAMS) target.searchParams.delete(key);
+  target.searchParams.set("saved", isEdit ? "updated" : "created");
+  const qs = target.searchParams.toString();
+  return qs ? `${target.pathname}?${qs}` : target.pathname;
+}
+
+export async function saveBreadFormStateAction(
+  _prevState: FormActionState | undefined,
+  formData: FormData,
+): Promise<FormActionState> {
+  "use server";
+  const user = await requireUser();
+  const { slug, id, returnTo } = readBreadFormTarget(formData);
+  try {
+    await submitBreadForm(user, formData, await requestIp());
+    redirect(postSaveListHref(slug, id != null, returnTo));
+  } catch (error) {
+    unstable_rethrow(error);
+    return { error: error instanceof Error ? error.message : "Could not save." };
+  }
 }
 
 export async function saveBreadFormAction(formData: FormData): Promise<void> {
   "use server";
   const user = await requireUser();
-  const { slug, id, stamp } = readBreadFormTarget(formData);
+  const { slug, id, stamp, returnTo } = readBreadFormTarget(formData);
   try {
-    const saved = await submitBreadForm(user, formData, await requestIp());
-    redirect(`/records/${slug}/${saved}${stamp ? "?stamp=Y" : ""}`);
+    await submitBreadForm(user, formData, await requestIp());
+    redirect(postSaveListHref(slug, id != null, returnTo));
   } catch (error) {
     unstable_rethrow(error);
     const message = error instanceof Error ? error.message : "Could not save.";

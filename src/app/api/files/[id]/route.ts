@@ -11,13 +11,17 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   const { id } = await context.params;
   const file = await resolveStoredFile(id);
   if (!file || !(await canReadStoredFile(user, { id, createdBy: file.createdBy }))) return new Response("Not found", { status: 404 });
-  const bytes = await fs.readFile(file.absolute);
-  return new Response(bytes, {
-    headers: {
-      "Content-Type": file.mimeType,
-      "Content-Disposition": `attachment; filename="${file.originalName.replace(/["\r\n]/g, "")}"`,
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  try {
+    const bytes = await fs.readFile(file.absolute);
+    return new Response(bytes, {
+      headers: {
+        "Content-Type": file.mimeType,
+        "Content-Disposition": `attachment; filename="${file.originalName.replace(/["\r\n]/g, "")}"`,
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  } catch {
+    return new Response("Not found", { status: 404 });
+  }
 }

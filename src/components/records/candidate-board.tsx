@@ -5,8 +5,7 @@ import type { CandidateFilters, CandidateRow, FilterOption } from "@/server/cand
 import { CANDIDATE_PAGE_SIZE } from "@/server/candidate-board";
 import { Portrait } from "@/components/media/portrait";
 import { addLabel, listingCountLabel, listingDescription, statusTone, type StatusTone } from "@/components/records/listing";
-import { ListingPager, ListingShell } from "@/components/records/listing-frame";
-import { RowActions } from "@/components/records/row-actions";
+import { ListingPager, ListingShell, savedNotice } from "@/components/records/listing-frame";
 import { statusLabel } from "@/lib/utils";
 import styles from "./candidate-board.module.css";
 
@@ -77,14 +76,13 @@ const COLUMNS = [
   ["Group", styles.colGroup],
   ["Agency", styles.colAgency],
   ["Company", styles.colCompany],
-  ["License Position", styles.colLicense],
+  ["Licence Position", styles.colLicense],
   ["Company Status", styles.colCompanyStatus],
   ["ARC NO.", styles.colArc],
   ["MP/Visa", styles.colVisa],
   ["Labour Expire", styles.colLabour],
   ["Live Status", styles.colLive],
   ["Payment", styles.colPayment],
-  ["Actions", styles.colActions],
 ] as const;
 
 const BADGE_TONE: Record<StatusTone, string> = {
@@ -148,10 +146,9 @@ export function CandidateBoard({
   page,
   filters,
   canCreate,
-  canEdit,
-  canDelete,
   options,
   showGroupAndAgent = true,
+  saved,
 }: {
   rows: CandidateRow[];
   total: number;
@@ -168,10 +165,12 @@ export function CandidateBoard({
     positions: FilterOption[];
   };
   showGroupAndAgent?: boolean;
+  saved?: string;
 }) {
   const from = total === 0 ? 0 : (page - 1) * CANDIDATE_PAGE_SIZE + 1;
   const to = Math.min(page * CANDIDATE_PAGE_SIZE, total);
   const pages = Math.max(1, Math.ceil(total / CANDIDATE_PAGE_SIZE));
+  const notice = savedNotice("Candidates", saved);
   const filtered = Boolean(
     filters.q ||
       (filters.field && filters.field !== "name") ||
@@ -187,6 +186,7 @@ export function CandidateBoard({
       title="Candidates"
       description={listingDescription("candidates", "Candidates")}
       count={listingCountLabel("Candidates", from, to, total)}
+      notice={notice ? <p className="record-success" role="status">{notice}</p> : null}
       action={
         canCreate ? (
           <Link href={`/records/candidates${queryString(filters, page)}${queryString(filters, page) ? "&" : "?"}create=1`} scroll={false} className="listing-cta">
@@ -277,26 +277,27 @@ export function CandidateBoard({
               </td>
             </tr>
           ) : null}
-          {rows.map((row) => (
-            <tr key={row.id}>
-              <td className={styles.candidate}>
-                <div className={styles.profile}>
-                  <Portrait path={row.photo} name={row.name} className={styles.avatar} />
-                  <div className={styles.profileBody}>
-                    <Link href={`/records/candidates/${row.id}`} className={styles.identity}>
-                      <span className={styles.name} title={row.name || undefined}>
-                        {row.name || "—"}
-                      </span>
-                      <span className={styles.code}>{row.code || row.id}</span>
-                    </Link>
-                    <div className={styles.meta}>
-                      <ContactLine icon={Mail} label="Email" value={row.email} className={styles.metaEmail} />
-                      <span className={styles.metaRule} aria-hidden />
-                      <ContactLine icon={Phone} label="Mobile" value={row.mobile} className={styles.metaPhone} />
+          {rows.map((row) => {
+            const code = row.code.trim();
+            const displayName = code ? `(${code}) ${row.name || "—"}` : row.name || "—";
+            return (
+              <tr key={row.id}>
+                <td className={styles.candidate}>
+                  <div className={styles.profile}>
+                    <Portrait path={row.photo} name={row.name} className={styles.avatar} />
+                    <div className={styles.profileBody}>
+                      <Link href={`/records/candidates/${row.id}`} className={styles.identity}>
+                        <span className={styles.name} title={displayName}>
+                          {displayName}
+                        </span>
+                      </Link>
+                      <div className={styles.meta}>
+                        <ContactLine icon={Mail} label="Email" value={row.email} className={styles.metaEmail} />
+                        <ContactLine icon={Phone} label="Mobile" value={row.mobile} className={styles.metaPhone} />
+                      </div>
                     </div>
                   </div>
-                </div>
-              </td>
+                </td>
               <td>
                 <CellValue value={row.passportNo} mono />
               </td>
@@ -336,17 +337,9 @@ export function CandidateBoard({
               <td>
                 <BoardBadge value={row.paymentLabel || "—"} />
               </td>
-              <td className="listing-actions-cell">
-                <RowActions
-                  slug="candidates"
-                  id={row.id}
-                  canEdit={canEdit}
-                  canDelete={canDelete}
-                  appearance="icons"
-                />
-              </td>
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
     </ListingShell>

@@ -1,44 +1,44 @@
 .table:global(.listing-table) {
   width: 100%;
-  min-width: 2348px;
+  min-width: 1054px;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 13px;
+  font-size: 12px;
   color: #172033;
 }
 
-.colCandidate { width: 432px; }
-.colPassport { width: 128px; }
-.colStatus { width: 112px; }
-.colAgent { width: 160px; }
-.colGroup { width: 124px; }
-.colAgency { width: 140px; }
-.colCompany { width: 156px; }
-.colLicense { width: 168px; }
-.colCompanyStatus { width: 152px; }
-.colArc { width: 120px; }
-.colVisa { width: 112px; }
-.colLabour { width: 144px; }
-.colLive { width: 156px; }
-.colPayment { width: 104px; }
-.colActions { width: 140px; }
+.colCandidate { width: 168px; }
+.colPassport { width: 74px; }
+.colStatus { width: 64px; }
+.colAgent { width: 90px; }
+.colGroup { width: 70px; }
+.colAgency { width: 74px; }
+.colCompany { width: 82px; }
+.colLicense { width: 86px; }
+.colCompanyStatus { width: 74px; }
+.colArc { width: 64px; }
+.colVisa { width: 58px; }
+.colLabour { width: 70px; }
+.colLive { width: 82px; }
+.colPayment { width: 58px; }
 
 .table:global(.listing-table) thead th {
-  height: 44px;
-  padding: 0 12px;
+  height: auto;
+  min-height: 38px;
+  padding: 8px 6px;
   border-bottom: 1px solid #e6e8ee;
   background: #f6f7f9;
   color: #526074;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.045em;
+  letter-spacing: 0.03em;
   line-height: 1.2;
   text-align: left;
   text-transform: uppercase;
-  white-space: nowrap;
+  white-space: normal;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
   vertical-align: middle;
   position: sticky;
   top: 0;
@@ -47,7 +47,7 @@
 
 .table:global(.listing-table) tbody td {
   max-width: none;
-  padding: 14px 12px;
+  padding: 10px 6px;
   border-bottom: 1px solid #eef1f4;
   background: var(--listing-card);
   color: #172033;
@@ -55,7 +55,7 @@
   overflow: hidden;
   overflow-wrap: normal;
   word-break: normal;
-  line-height: 1.35;
+  line-height: 1.3;
 }
 
 .table:global(.listing-table) tbody tr:hover td {
@@ -67,25 +67,11 @@
   position: sticky;
   left: 0;
   z-index: 3;
-  padding-left: 16px;
+  padding-left: 10px;
   box-shadow: inset -1px 0 0 #e6e8ee;
 }
 
 .table:global(.listing-table) thead th:first-child {
-  z-index: 4;
-}
-
-.table:global(.listing-table) thead th:last-child,
-.table:global(.listing-table) tbody td:last-child {
-  position: sticky;
-  right: 0;
-  z-index: 3;
-  padding-right: 14px;
-  text-align: right;
-  box-shadow: inset 1px 0 0 #e6e8ee;
-}
-
-.table:global(.listing-table) thead th:last-child {
   z-index: 4;
 }
 
@@ -100,21 +86,6 @@
   box-shadow: none;
   outline: none;
   background: transparent;
-}
-
-.table:global(.listing-table) td:global(.listing-actions-cell) {
-  overflow: visible;
-  white-space: nowrap;
-}
-
-.table :global(.listing-row-actions) {
-  gap: 6px;
-}
-
-.table :global(.listing-icon-btn) {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
 }
 
 .table:global(.listing-table) tbody td a.identity:not(:global(.listing-id)):not(:global(.listing-icon-btn)):not(:global(.listing-btn)) {
@@ -144,16 +115,16 @@
 .profile {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
 }
 
 .avatar {
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
-  border-radius: 10px;
-  font-size: 12px;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border-radius: 8px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.02em;
   box-shadow: inset 0 0 0 1px rgb(23 32 51 / 0.08);
@@ -163,7 +134,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -174,7 +145,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: #172033;
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 600;
   letter-spacing: -0.011em;
   line-height: 1.25;
@@ -195,12 +166,13 @@
 
 .meta {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   min-width: 0;
   color: #5c6b80;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 11px;
+  line-height: 15px;
 }
 
 .metaItem {
@@ -208,16 +180,13 @@
   align-items: center;
   gap: 5px;
   min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
 }
 
-.metaEmail {
-  flex: 1 1 auto;
-  overflow: hidden;
-}
-
+.metaEmail,
 .metaPhone {
-  flex: 0 0 auto;
+  overflow: hidden;
 }
 
 .metaIcon {
@@ -280,15 +249,15 @@
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   max-width: 100%;
-  height: 22px;
-  padding: 0 8px 0 7px;
+  height: 20px;
+  padding: 0 6px 0 5px;
   border-radius: 999px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 16%, transparent);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.015em;
   line-height: 1;
   vertical-align: middle;
   white-space: nowrap;
@@ -425,11 +394,11 @@
 
 @media (max-width: 900px) {
   .table:global(.listing-table) {
-    min-width: 2216px;
+    min-width: 1080px;
   }
 
   .colCandidate {
-    width: 300px;
+    width: 186px;
   }
 
   .table:global(.listing-table) thead th:first-child,

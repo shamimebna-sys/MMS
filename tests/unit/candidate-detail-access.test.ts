@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessUser } from "@/lib/auth/permissions";
@@ -20,10 +20,7 @@ vi.mock("@/server/current-user", () => ({
 }));
 
 vi.mock("next/link", () => ({
-  default: ({ href, children }: { href: string; children?: ReactNode }) => {
-    const { createElement: element } = require("react") as typeof import("react");
-    return element("a", { href }, children);
-  },
+  default: ({ href, children }: { href: string; children?: ReactNode }) => createElement("a", { href }, children),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -38,16 +35,12 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/records/candidate-inside", () => ({
   CandidateInside: (props: { id: number; stamp: boolean; error?: string }) => {
     inside.props.push(props);
-    const { createElement: element } = require("react") as typeof import("react");
-    return element("article", null, `candidate-detail-${props.id}`);
+    return createElement("article", null, `candidate-detail-${props.id}`);
   },
 }));
 
 vi.mock("@/components/records/row-actions", () => ({
-  RowActions: () => {
-    const { createElement: element } = require("react") as typeof import("react");
-    return element("div", { "data-row-actions": "true" });
-  },
+  RowActions: () => createElement("div", { "data-row-actions": "true" }),
 }));
 
 import RecordDetailPage from "@/app/(workspace)/records/[resource]/[id]/page";

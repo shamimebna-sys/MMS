@@ -4,6 +4,7 @@ export type RecordSectionKey =
   | "identification"
   | "relations"
   | "specifications"
+  | "bank"
   | "access"
   | "notes"
   | "details";
@@ -16,6 +17,7 @@ const ORDER: RecordSectionKey[] = [
   "identification",
   "relations",
   "specifications",
+  "bank",
   "access",
   "notes",
   "details",
@@ -42,6 +44,10 @@ const COPY: Record<RecordSectionKey, { title: string; description: string }> = {
     title: "Specifications",
     description: "Status, dates, amounts, and other stored values.",
   },
+  bank: {
+    title: "Bank Information",
+    description: "Bank account, branch, IBAN, and SWIFT details.",
+  },
   access: {
     title: "Access",
     description: "Sign-in fields. On edit, leave a password blank to keep the current one.",
@@ -62,7 +68,8 @@ export function recordSectionCopy(key: RecordSectionKey): { title: string; descr
 
 export function sectionKeyFor(name: string, input: string): RecordSectionKey {
   const normalized = name.toLowerCase();
-  if (normalized.includes("password")) return "access";
+  if (normalized.includes("password") || normalized === "username") return "access";
+  if (/(^|_)(bank|iban|swift)(_|$)/.test(normalized)) return "bank";
   if (/_id$/.test(normalized)) return "relations";
   if (/(email|phone|mobile|fax|whatsapp|address|city|district|division|country|zip|postal|contact|thana|upazila)/.test(normalized)) {
     return "contact";

@@ -15,9 +15,10 @@ function shiftPlaceholders(sql: string, offset: number): string {
 }
 
 function pathMatch(qualifiedColumn: string): string {
-  const normalized = `replace(btrim(coalesce(${qualifiedColumn}, '')), chr(92), '/')`;
-  const relative = `regexp_replace(regexp_replace(${normalized}, '^https?://[^/]+/storage/?', ''), '^/+', '')`;
-  return `(${relative} = $1 OR strpos(${normalized}, '"' || $1 || '"') > 0)`;
+  const normalized = `replace(replace(btrim(coalesce(${qualifiedColumn}, '')), chr(92) || '/', '/'), chr(92), '/')`;
+  const withoutOrigin = `regexp_replace(${normalized}, '^https?://[^/]+/storage/?', '')`;
+  const relative = `regexp_replace(${withoutOrigin}, '^/+(?:public/|storage/)*|^(?:public/|storage/)+', '')`;
+  return `(${relative} = $1 OR strpos(${normalized}, '"' || $1 || '"') > 0 OR strpos(${normalized}, '"' || '/' || $1 || '"') > 0 OR strpos(${normalized}, '"storage/' || $1 || '"') > 0)`;
 }
 
 async function fileColumns(): Promise<FileColumn[]> {

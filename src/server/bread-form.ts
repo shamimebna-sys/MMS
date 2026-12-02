@@ -2,6 +2,10 @@ import { canMutateTable, recordScope, type AccessUser } from "@/lib/auth/permiss
 import { assertLegacySnapshotPreserved, isLegacySnapshotTable } from "@/lib/legacy-snapshots";
 import { hashPassword } from "@/lib/auth/password";
 import { assignedPassportField, retainPassportHistory } from "@/lib/candidate-passport";
+import { allocateAgentCode, AGENT_CODE_EDIT_HINT } from "@/lib/agent-code";
+import { allocateEmployeeCode, EMPLOYEE_CODE_EDIT_HINT } from "@/lib/employee-code";
+import { allocateEmployerCode, EMPLOYER_CODE_EDIT_HINT } from "@/lib/employer-code";
+import { allocateTeacherCode, TEACHER_CODE_EDIT_HINT } from "@/lib/teacher-code";
 import { assignLegacyCandidateCode, CANDIDATE_CODE_AGENT_MESSAGE, lockedAgentPrefix } from "@/lib/legacy-candidate-code";
 import { pool } from "@/lib/db";
 import {
@@ -18,6 +22,7 @@ import {
 import { writeAudit } from "@/server/audit";
 import { readPaymentFacts, syncPaymentChange, withPgTransaction } from "@/server/payment-ledger";
 import { readStoredFingerprint } from "@/server/payment-idempotency";
+import { newInvoiceNo } from "@/server/wallet";
 import { applyPaymentBalance, type SqlClient } from "@/lib/payment-ledger";
 import { arcDataType, arcFieldRows, isArcSlug } from "@/lib/arc-records";
 import { isMoneyReceiptSlug, moneyReceiptDataType, moneyReceiptFieldRows } from "@/lib/money-receipts";
@@ -73,6 +78,8 @@ export type FormField = {
   readOnly?: boolean;
   /** Shown only while the control value is empty. Not submitted. */
   placeholder?: string;
+  /** Short note under the control. Not submitted. */
+  hint?: string;
   maxLength?: number;
   /** null omits the file filter. Undefined keeps the shared file default. */
   accept?: string | null;
@@ -150,10 +157,10 @@ function formMetadataTables(table: string, rows: FieldRow[]): string[] {
   for (const row of rows) {
     if (row.type !== "relationship") continue;
     const details = detailsOf(row.details);
-    if (details.type !== "belongsTo") continue;
+    if (details.type !== "belongsTo" && !(table === "announcements" && details.type === "belongsToMany")) continue;
     const related = safe(details.table);
     const column = safe(details.column);
-    if (!related || !column) continue;
+    if (!related || (details.type === "belongsTo" && !column)) continue;
     add(related);
   }
   return names;
@@ -295,11 +302,11 @@ export async function loadBreadForm(slug: string, mode: "add" | "edit", id: numb
                 ? ticketInvoiceMoneyReceiptFieldRows(flag)
                 : arcFieldRows(flag)
     : ((
-        await pool.query(
-          `SELECT field, type, display_name, required, details FROM data_rows WHERE data_type_id = $1 AND ${flag} = 1 ORDER BY "order", id`,
-          [type.id],
-        )
-      ).rows as FieldRow[]);
+      await pool.query(
+        `SELECT field, type, display_name, required, details FROM data_rows WHERE data_type_id = $1 AND ${flag} = 1 ORDER BY "order", id`,
+        [type.id],
+      )
+    ).rows as FieldRow[]);
   const catalog = await loadColumnCatalog(formMetadataTables(type.table, fieldRows));
   const columns = catalog.get(type.table) ?? new Map<string, string>();
   let current: Record<string, string> = {};
@@ -329,6 +336,26 @@ export async function loadBreadForm(slug: string, mode: "add" | "edit", id: numb
     const details = detailsOf(row.details);
     if (row.type === "relationship") {
       const related = safe(details.table);
+      if (type.table === "announcements" && details.type === "belongsToMany" && related === "class_groups") {
+        let value = "";
+        if (id != null) {
+          const selectedGroups = await pool.query<{ class_group_id: string }>(
+            `SELECT class_group_id::text AS class_group_id FROM announcement_class_groups WHERE announcement_id = $1 ORDER BY id`,
+            [id],
+          );
+          value = selectedGroups.rows.map((item) => item.class_group_id).filter(Boolean).join(",");
+        }
+        fields.push({
+          name: "class_group_ids",
+          label: row.display_name,
+          input: "select",
+          required: row.required === 1,
+          multiple: true,
+          options: await relatedChoices(related, details.label, "", undefined, columnNames(catalog, related)),
+          value,
+        });
+        continue;
+      }
       const column = safe(details.column);
       if (!related || details.type !== "belongsTo" || !column || !columns.has(column)) continue;
       const value = (current[column] ?? "").trim();
@@ -352,21 +379,28 @@ export async function loadBreadForm(slug: string, mode: "add" | "edit", id: numb
       });
       continue;
     }
-    const column = safe(row.field);
+    const rawColumn = safe(row.field);
+    const column = type.table === "manpower_trainings" && rawColumn === "traininig_end_date" ? "training_end_date" : rawColumn;
     if (!column || !columns.has(column)) continue;
-    const input = column.endsWith("_file_path") ? "file" : inputFor(row.type);
+    if (type.table === "medicals" && column === "country_id" && fields.some((field) => field.name === "country_id" && field.input === "select")) continue;
+    if (type.table === "manpower_trainings" && column === "certificate_expire_date") continue;
+    const input = column.endsWith("_file_path") ? "file" : column === "passport_no" ? "text" : inputFor(row.type);
     let value = id == null ? String(details.default ?? "") : (current[column] ?? "");
     value = value.trim();
+    if (column === "balance" && id == null && !value) value = "0";
+    if (type.table === "candidates" && mode === "add" && column === "status") value = "A";
+    if (type.table === "payments" && mode === "add" && column === "invoice_no" && !value) value = newInvoiceNo();
     if (input === "date" && value.length >= 10) value = value.slice(0, 10);
     if (input === "time") value = value.length >= 16 ? value.slice(11, 16) : value.slice(0, 5);
     fields.push({
       name: column,
-      label: row.display_name,
-      input,
+      label: type.table === "manpower_trainings" && rawColumn === "traininig_end_date" ? "Training End Date" : row.display_name,
+      input: type.table === "payments" && column === "invoice_no" ? "text" : input,
       required: row.required === 1,
       multiple: false,
       options: input === "select" ? choices(details) : [],
       value,
+      readOnly: type.table === "payments" && mode === "add" && column === "invoice_no" ? true : undefined,
     });
   }
   if (type.table === "candidates" && columns.has("replaced_by_candidate_id") && !fields.some((field) => field.name === "replaced_by_candidate_id")) {
@@ -382,7 +416,54 @@ export async function loadBreadForm(slug: string, mode: "add" | "edit", id: numb
     });
   }
   const editable = type.table === "candidates" && mode === "edit" ? fields.filter((field) => !isCredentialField(field)) : fields;
-  return { title: type.title, slug: type.slug, fields: type.table === "users" ? dropDuplicateUserRoleText(editable) : editable };
+  const shaped =
+    type.table === "users"
+      ? dropDuplicateUserRoleText(editable)
+      : type.table === "manpower_trainings"
+        ? orderManpowerTrainingFields(editable)
+        : editable;
+  const presented =
+    type.table === "employees"
+      ? presentGeneratedCode(shaped, mode, EMPLOYEE_CODE_EDIT_HINT)
+      : type.table === "employers"
+        ? presentGeneratedCode(shaped, mode, EMPLOYER_CODE_EDIT_HINT)
+        : type.table === "agents"
+          ? presentGeneratedCode(shaped, mode, AGENT_CODE_EDIT_HINT)
+          : type.table === "teachers"
+            ? presentGeneratedCode(shaped, mode, TEACHER_CODE_EDIT_HINT)
+            : shaped;
+  return { title: type.title, slug: type.slug, fields: presented };
+}
+
+const MANPOWER_TRAINING_FIELD_ORDER = [
+  "training_start_date",
+  "training_end_date",
+  "certificate_issue_date",
+  "status",
+  "certificate_file_path",
+  "manpower_file_path",
+  "finger_print_file_path",
+] as const;
+
+function orderManpowerTrainingFields(fields: FormField[]): FormField[] {
+  const rank = new Map<string, number>(MANPOWER_TRAINING_FIELD_ORDER.map((name, index) => [name, index]));
+  return [...fields].sort((a, b) => (rank.get(a.name) ?? 999) - (rank.get(b.name) ?? 999));
+}
+
+function presentGeneratedCode(fields: FormField[], mode: "add" | "edit", editHint: string): FormField[] {
+  return fields.map((field) => {
+    if (field.name !== "code") return field;
+    if (mode === "add") {
+      return {
+        ...field,
+        readOnly: true,
+        required: false,
+        value: "",
+        placeholder: "#######",
+      };
+    }
+    return { ...field, readOnly: true, required: false, hint: editHint };
+  });
 }
 
 function coerce(value: string, dataType: string, input: FormField["input"]): string | number | null {
@@ -409,6 +490,41 @@ async function assertCandidateVisible(user: AccessUser, candidateId: number): Pr
   const visibility = visibilitySql(resource, user, params);
   const found = await pool.query(`SELECT 1 FROM candidates WHERE id = $1 AND ${visibility} LIMIT 1`, params);
   if ((found.rowCount ?? 0) === 0) throw new Error("You cannot use this candidate.");
+}
+
+async function createRecordUserLogin(
+  db: SqlClient,
+  options: {
+    roleName: "Employee" | "Employer" | "Agent" | "Teacher";
+    linkColumn: "employee_id" | "employer_id" | "agent_id" | "teacher_id";
+    recordId: number;
+    incoming: Record<string, string>;
+  },
+): Promise<void> {
+  const username = (options.incoming.username ?? "").trim().toLowerCase();
+  const password = (options.incoming.password ?? "").trim();
+  const displayName = (options.incoming.name ?? "").trim() || username;
+  if (!username || !password) return;
+  const existing = await db.query(`SELECT 1 FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1`, [username]);
+  if ((existing.rowCount ?? 0) > 0) throw new Error("Username is already taken.");
+  const role = await db.query<{ id: number }>(`SELECT id FROM roles WHERE name = $1 LIMIT 1`, [options.roleName]);
+  const roleId = role.rows[0]?.id ?? null;
+  const hash = await hashPassword(password);
+  try {
+    const inserted = await db.query<{ id: number }>(
+      `INSERT INTO users (role_id, name, email, password, ${quoteIdent(options.linkColumn)}, status, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, 'A', NOW(), NOW()) RETURNING id`,
+      [roleId, displayName, username, hash, options.recordId],
+    );
+    const userId = Number(inserted.rows[0]?.id);
+    if (roleId && userId) {
+      await db.query(`INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [userId, roleId]);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("unique") || message.includes("users_email")) throw new Error("Username is already taken.");
+    throw error;
+  }
 }
 
 async function linkCandidateLogin(candidateId: number, incoming: Record<string, string>, agentId: number | null, subAgentId: number | null): Promise<void> {
@@ -473,11 +589,27 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
   const panelAddingCandidate = false;
   const creatingCandidate = id == null && type.table === "candidates";
   const editingCandidate = mode === "edit" && type.table === "candidates";
+  const creatingEmployee = id == null && type.table === "employees";
+  const editingEmployee = mode === "edit" && type.table === "employees";
+  const creatingEmployer = id == null && type.table === "employers";
+  const editingEmployer = mode === "edit" && type.table === "employers";
+  const creatingAgent = id == null && type.table === "agents";
+  const editingAgent = mode === "edit" && type.table === "agents";
+  const creatingTeacher = id == null && type.table === "teachers";
+  const editingTeacher = mode === "edit" && type.table === "teachers";
   if (!canMutateTable(user, type.table, mode === "add" ? "add" : "edit")) throw new Error("You cannot save this record.");
+  const username = (incoming.username ?? "").trim();
   const password = (incoming.password ?? "").trim();
   const passwordConfirmation = (incoming.password_confirmation ?? "").trim();
   if (panelAddingCandidate && (password || passwordConfirmation) && password !== passwordConfirmation) {
     throw new Error("Re-Password does not match.");
+  }
+  const hasPasswordInput = Boolean(password || passwordConfirmation);
+  const creatingAccount = (creatingEmployee || creatingEmployer || creatingAgent || creatingTeacher) && Boolean(username && hasPasswordInput);
+  if ((creatingEmployee || creatingEmployer || creatingAgent || creatingTeacher) && hasPasswordInput) {
+    if (!username) throw new Error("Username is required to create a login account.");
+    if (!password) throw new Error("Password is required to create a login account.");
+    if (password !== passwordConfirmation) throw new Error("Re-Password does not match.");
   }
   const form = await loadBreadForm(slug, mode, id, user);
   if (!form) throw new Error(mode === "edit" ? "You cannot edit this record." : "This module has no form.");
@@ -488,23 +620,39 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
     if (panelAddingCandidate && !AGENT_CANDIDATE_ADD.has(field.name)) continue;
     if (editingCandidate && isCredentialField(field)) continue;
     if (!columns.has(field.name)) continue;
-    if (creatingCandidate && field.name === "code") continue;
+    if ((creatingCandidate || editingCandidate || creatingEmployee || editingEmployee || creatingEmployer || editingEmployer || creatingAgent || editingAgent || creatingTeacher || editingTeacher) && field.name === "code") continue;
     const raw = incoming[field.name] ?? "";
     if (field.input === "password" || field.input === "file") {
       if (!raw) {
+        if (field.input === "file" && incoming[`__clear_${field.name}`] === "1") {
+          mergeColumnAssignment(assignments, field.name, "[]", false);
+          continue;
+        }
         if (field.required && id == null && field.input === "password") throw new Error(`${field.label} is required.`);
         continue;
       }
       mergeColumnAssignment(assignments, field.name, field.input === "password" ? await hashPassword(raw) : raw, false);
       continue;
     }
-    const required = panelAddingCandidate ? AGENT_REQUIRED.has(field.name) : field.required;
+    const required = panelAddingCandidate
+      ? AGENT_REQUIRED.has(field.name)
+      : creatingAgent && (field.name === "name" || field.name === "email")
+        ? true
+        : field.required;
     if (required && !raw.trim() && field.input !== "checkbox") throw new Error(`${field.label} is required.`);
     if (type.table === "sub_agent_payment_requests" && field.name === "amount") {
       const amountError = subAgentPaymentAmountError(raw);
       if (amountError) throw new Error(amountError);
     }
-    mergeColumnAssignment(assignments, field.name, coerce(field.input === "checkbox" ? raw || "0" : raw, types.get(field.name) ?? "text", field.input), field.input === "select");
+    const rawValue =
+      field.name === "passport_no"
+        ? raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, "")
+        : field.name === "balance" && !raw.trim()
+          ? "0"
+          : type.table === "payments" && id == null && field.name === "invoice_no" && !raw.trim()
+            ? newInvoiceNo()
+            : raw;
+    mergeColumnAssignment(assignments, field.name, coerce(field.input === "checkbox" ? rawValue || "0" : rawValue, types.get(field.name) ?? "text", field.input), field.input === "select");
   }
   const scope = recordScope(user);
   if (scope.kind === "agent" && columns.has("agent_id")) {
@@ -559,6 +707,10 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
   const paymentColumns = assignments.map((item) => item.column);
   const paymentFiles = new Set(fileHashes.keys());
   const allocateCandidateCode = creatingCandidate && columns.has("code");
+  const allocateEmployeeCodeOnCreate = creatingEmployee && columns.has("code");
+  const allocateEmployerCodeOnCreate = creatingEmployer && columns.has("code");
+  const allocateAgentCodeOnCreate = creatingAgent && columns.has("code");
+  const allocateTeacherCodeOnCreate = creatingTeacher && columns.has("code");
   const candidateAgentId = allocateCandidateCode ? assignedId(assignments, "agent_id") : null;
   if (allocateCandidateCode && candidateAgentId == null) throw new Error(CANDIDATE_CODE_AGENT_MESSAGE);
   if (assignments.length === 0) throw new Error("Nothing to save.");
@@ -603,24 +755,85 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
     const saved =
       type.table === "payments"
         ? await withPgTransaction(async (db) => {
-            if (paymentKey) {
-              const replayId = await heldPaymentId(db, user.id, paymentKey, paymentFingerprint, paymentColumns, paymentFiles);
-              if (replayId != null) throw new IdempotentReplay(replayId);
-            }
-            const before = id == null ? null : await readPaymentFacts(db, id, true);
-            const savedId = await persist(db);
-            await syncPaymentChange(db, before, savedId);
-            return savedId;
-          })
+          if (paymentKey) {
+            const replayId = await heldPaymentId(db, user.id, paymentKey, paymentFingerprint, paymentColumns, paymentFiles);
+            if (replayId != null) throw new IdempotentReplay(replayId);
+          }
+          const before = id == null ? null : await readPaymentFacts(db, id, true);
+          const savedId = await persist(db);
+          await syncPaymentChange(db, before, savedId);
+          return savedId;
+        })
         : allocateCandidateCode || (passportField && (id != null || passportField.passport))
           ? await withPgTransaction(async (db) => {
-              if (passportField && (id != null || passportField.passport)) await retainPassportHistory(db, passportField.passport, id);
-              if (allocateCandidateCode && candidateAgentId != null) await lockedAgentPrefix(db, candidateAgentId);
-              const savedId = await persist(db);
-              if (allocateCandidateCode && candidateAgentId != null) await assignLegacyCandidateCode(db, savedId, candidateAgentId);
-              return savedId;
+            if (passportField && (id != null || passportField.passport)) await retainPassportHistory(db, passportField.passport, id);
+            if (allocateCandidateCode && candidateAgentId != null) await lockedAgentPrefix(db, candidateAgentId);
+            const savedId = await persist(db);
+            if (allocateCandidateCode && candidateAgentId != null) await assignLegacyCandidateCode(db, savedId, candidateAgentId);
+            return savedId;
+          })
+          : allocateEmployeeCodeOnCreate
+            ? await withPgTransaction(async (db) => {
+              const code = await allocateEmployeeCode(db);
+              assignments.push({ column: "code", value: code, relationship: false });
+              params.push(code);
+              const employeeId = await persist(db);
+              if (creatingAccount) {
+                await createRecordUserLogin(db, { roleName: "Employee", linkColumn: "employee_id", recordId: employeeId, incoming });
+              }
+              return employeeId;
             })
-          : await persist(poolSql);
+            : allocateEmployerCodeOnCreate
+              ? await withPgTransaction(async (db) => {
+                const code = await allocateEmployerCode(db);
+                assignments.push({ column: "code", value: code, relationship: false });
+                params.push(code);
+                const employerId = await persist(db);
+                if (creatingAccount) {
+                  await createRecordUserLogin(db, { roleName: "Employer", linkColumn: "employer_id", recordId: employerId, incoming });
+                }
+                return employerId;
+              })
+              : allocateAgentCodeOnCreate
+                ? await withPgTransaction(async (db) => {
+                  const code = await allocateAgentCode(db);
+                  assignments.push({ column: "code", value: code, relationship: false });
+                  params.push(code);
+                  const agentId = await persist(db);
+                  if (creatingAccount) {
+                    await createRecordUserLogin(db, { roleName: "Agent", linkColumn: "agent_id", recordId: agentId, incoming });
+                  }
+                  return agentId;
+                })
+                : allocateTeacherCodeOnCreate
+                  ? await withPgTransaction(async (db) => {
+                    const code = await allocateTeacherCode(db);
+                    assignments.push({ column: "code", value: code, relationship: false });
+                    params.push(code);
+                    const teacherId = await persist(db);
+                    if (creatingAccount) {
+                      await createRecordUserLogin(db, { roleName: "Teacher", linkColumn: "teacher_id", recordId: teacherId, incoming });
+                    }
+                    return teacherId;
+                  })
+                  : type.table === "announcements"
+                    ? await withPgTransaction(async (db) => {
+                      const announcementId = await persist(db);
+                      const groupIds = parsePositiveIntList(incoming.class_group_ids);
+                      await syncAnnouncementClassGroups(db, announcementId, groupIds, id != null);
+                      if (id == null) {
+                        const status = String(assignedText(assignments, "status") ?? "").trim().toUpperCase();
+                        if (status === "A") {
+                          await notifyAnnouncementCandidates(db, {
+                            topic: assignedText(assignments, "topic"),
+                            message: assignedText(assignments, "message"),
+                            groupIds,
+                          });
+                        }
+                      }
+                      return announcementId;
+                    })
+                    : await persist(poolSql);
     recordCommitted = true;
     if (id == null && panelAddingCandidate && password) await linkCandidateLogin(saved, incoming, user.agentId, user.subAgentId);
     await writeAudit({
@@ -681,11 +894,13 @@ async function heldPaymentId(
 
 const SLUG = /^[a-z0-9_-]{1,80}$/;
 
-export function readBreadFormTarget(formData: FormData): { slug: string; id: number | null; stamp: boolean } {
+export function readBreadFormTarget(formData: FormData): { slug: string; id: number | null; stamp: boolean; returnTo: string | null } {
   const slug = String(formData.get("slug") ?? "");
   const rawId = String(formData.get("id") ?? "");
   const id = rawId && /^\d+$/.test(rawId) ? Number(rawId) : null;
-  return { slug, id, stamp: String(formData.get("stamp") ?? "") === "Y" };
+  const rawReturnTo = formData.get("return_to");
+  const returnTo = typeof rawReturnTo === "string" && rawReturnTo.trim() ? rawReturnTo.trim() : null;
+  return { slug, id, stamp: String(formData.get("stamp") ?? "") === "Y", returnTo };
 }
 
 /** A submitted owner id is only a lookup key. Empty means a new record. Anything else is refused. */
@@ -739,14 +954,80 @@ export async function assertCanSaveUpload(user: AccessUser, slug: string, id: nu
 }
 
 /** Authorize, store files, then save. A save that does not commit removes the new files. */
+function assignedText(assignments: StoredAssignment[], column: string): string {
+  const found = assignments.find((item) => item.column === column);
+  return found?.value == null ? "" : String(found.value).trim();
+}
+
+function parsePositiveIntList(raw: string | undefined): number[] {
+  if (!raw) return [];
+  const seen = new Set<number>();
+  for (const part of raw.split(",")) {
+    const trimmed = part.trim();
+    if (!/^\d+$/.test(trimmed)) continue;
+    const n = Number(trimmed);
+    if (n > 0) seen.add(n);
+  }
+  return [...seen];
+}
+
+async function syncAnnouncementClassGroups(db: SqlClient, announcementId: number, groupIds: number[], isUpdate: boolean): Promise<void> {
+  if (isUpdate) {
+    await db.query(`DELETE FROM announcement_class_groups WHERE announcement_id = $1`, [announcementId]);
+  }
+  if (groupIds.length === 0) return;
+  await db.query(
+    `INSERT INTO announcement_class_groups (announcement_id, class_group_id, created_at, updated_at)
+     SELECT $1, unnest($2::int[]), NOW(), NOW()`,
+    [announcementId, groupIds],
+  );
+}
+
+async function notifyAnnouncementCandidates(
+  db: SqlClient,
+  options: { topic: string; message: string; groupIds: number[] },
+): Promise<void> {
+  const title = options.topic || "New Announcement";
+  const body = options.message || title;
+  if (options.groupIds.length > 0) {
+    await db.query(
+      `INSERT INTO notifications (user_id, title, message, redirect_url, is_seen, group_id, created_at, updated_at)
+       SELECT DISTINCT ON (u.id) u.id, $1, $2, '/candidate/notices', 'N', c.class_group_id, NOW(), NOW()
+       FROM candidates c
+       JOIN users u ON u.candidate_id = c.id
+       WHERE c.deleted_at IS NULL
+         AND btrim(COALESCE(c.status, '')) = 'A'
+         AND c.class_group_id = ANY($3::int[])
+       ORDER BY u.id`,
+      [title, body, options.groupIds],
+    );
+    return;
+  }
+  await db.query(
+    `INSERT INTO notifications (user_id, title, message, redirect_url, is_seen, group_id, created_at, updated_at)
+     SELECT DISTINCT ON (u.id) u.id, $1, $2, '/candidate/notices', 'N', c.class_group_id, NOW(), NOW()
+     FROM candidates c
+     JOIN users u ON u.candidate_id = c.id
+     WHERE c.deleted_at IS NULL
+       AND btrim(COALESCE(c.status, '')) = 'A'
+     ORDER BY u.id`,
+    [title, body],
+  );
+}
+
 export async function submitBreadForm(user: AccessUser, formData: FormData, ip: string | null): Promise<number> {
   const { slug, id } = readBreadFormTarget(formData);
   const incoming: Record<string, string> = {};
   const files: Array<{ field: string; file: File }> = [];
   for (const [key, value] of formData.entries()) {
-    if (key === "slug" || key === "id") continue;
-    if (typeof value === "string") incoming[key] = value;
-    else if (value instanceof File && value.size > 0) files.push({ field: key, file: value });
+    if (key === "slug" || key === "id" || key === "return_to") continue;
+    if (typeof value === "string") {
+      if (key === "class_group_ids") {
+        incoming[key] = incoming[key] ? `${incoming[key]},${value}` : value;
+      } else {
+        incoming[key] = value;
+      }
+    } else if (value instanceof File && value.size > 0) files.push({ field: key, file: value });
   }
   const storedIds: string[] = [];
   try {

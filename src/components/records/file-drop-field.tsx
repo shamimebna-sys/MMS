@@ -6,7 +6,7 @@ import { isImagePath, mediaUrl, storedFiles } from "@/lib/media";
 
 const ACCEPT = "image/jpeg,image/png,image/webp,application/pdf";
 
-export function FileDropField({ id, name, value }: { id: string; name: string; value: string }) {
+export function FileDropField({ id, name, value, premium = false }: { id: string; name: string; value: string; premium?: boolean }) {
   const [fileName, setFileName] = useState("");
   const [preview, setPreview] = useState("");
 
@@ -21,7 +21,7 @@ export function FileDropField({ id, name, value }: { id: string; name: string; v
     setFileName(file?.name ?? "");
     setPreview((current) => {
       if (current) URL.revokeObjectURL(current);
-      if (!file || !file.type.startsWith("image/")) return "";
+      if (!file || (!file.type.startsWith("image/") && !/\.(png|jpe?g|webp|gif)$/i.test(file.name))) return "";
       return URL.createObjectURL(file);
     });
   }
@@ -31,6 +31,19 @@ export function FileDropField({ id, name, value }: { id: string; name: string; v
   const shown = preview || storedPreview;
   const caption = fileName || stored?.name || "No file selected";
   const document = !shown && (fileName.toLowerCase().endsWith(".pdf") || (stored ? !isImagePath(stored.path) : false));
+
+  if (premium) {
+    return (
+      <div className="record-file create-drop">
+        {shown ? <img src={shown} alt="" className="h-12 w-12 rounded-md object-cover" /> : null}
+        <span className="create-drop-mark" aria-hidden="true">
+          {document && !shown ? <FileText className="h-3.5 w-3.5" /> : <Upload className="h-3.5 w-3.5" />}
+        </span>
+        <input id={id} name={name} type="file" accept={ACCEPT} onChange={onChange} className="text-[12.5px]" />
+        <p className="create-drop-note">{caption}</p>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-[4.75rem] items-center gap-3 rounded-lg border border-dashed border-[var(--rc-line)] bg-[var(--rc-soft)] px-3">
