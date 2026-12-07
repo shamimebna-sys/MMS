@@ -29,7 +29,7 @@ async function fileColumns(): Promise<FileColumn[]> {
        FROM information_schema.columns
        WHERE table_schema = 'public'
          AND data_type IN ('text', 'character varying')
-         AND (column_name LIKE '%\\_file\\_path' ESCAPE '\\' OR column_name IN ('image', 'avatar'))`,
+         AND (column_name LIKE '%\\_file\\_path' ESCAPE '\\' OR column_name IN ('image', 'avatar', 'logo', 'signature'))`,
     )
     .then((result) =>
       (result.rows as Array<{ table_name: string; column_name: string }>).flatMap((row) => {

@@ -10,12 +10,14 @@ import { Thanas } from "@/components/records/thanas";
 import { Upazilas } from "@/components/records/upazilas";
 import { NotificationClassGroups } from "@/components/records/notification-class-groups";
 import { CandidateInside } from "@/components/records/candidate-inside";
+import { CompanyLicensesHierarchy } from "@/components/records/company-licenses-hierarchy";
 import { InvoiceCandidates } from "@/components/records/invoice-candidates";
 import { LicensePositions } from "@/components/records/license-positions";
 import { InvoiceLines } from "@/components/records/invoice-lines";
 import { TicketInvoiceLines } from "@/components/records/ticket-invoice-lines";
 import { RecordComposer } from "@/components/records/record-composer";
 import { FileValue } from "@/components/media/file-value";
+import { savedNotice } from "@/components/records/listing-frame";
 import { RowActions } from "@/components/records/row-actions";
 import { canOperateArc, isArcSlug } from "@/lib/arc-records";
 import { canOperateMoneyReceipt, isMoneyReceiptSlug } from "@/lib/money-receipts";
@@ -24,7 +26,7 @@ import { canOperateClassSchedule, isClassScheduleSlug } from "@/lib/class-schedu
 import { canOperateEuroToBdtRate, isEuroToBdtRateSlug } from "@/lib/euro-to-bdt-rates";
 import { canOperateCurrency, isCurrencySlug } from "@/lib/currencies";
 import { canOperateTicketInvoiceMoneyReceipt, isTicketInvoiceMoneyReceiptSlug } from "@/lib/ticket-invoice-money-receipts";
-import { canMutateTable, hasGrant } from "@/lib/auth/permissions";
+import { canBrowseTable, canMutateTable, hasGrant } from "@/lib/auth/permissions";
 import { displayValue } from "@/lib/utils";
 import { readBread, readCandidateDetailAccess } from "@/server/browse";
 import { requireUser } from "@/server/current-user";
@@ -40,6 +42,7 @@ import { loadUpazilas } from "@/server/upazilas";
 import { loadNotificationClassGroups } from "@/server/notification-class-groups";
 import { loadInvoiceCandidates } from "@/server/invoice-candidates";
 import { loadLicensePositions } from "@/server/license-positions";
+import { loadCompanyLicensesPanelData } from "@/server/license-positions";
 import { loadInvoiceLines } from "@/server/invoice-lines";
 import { loadTicketInvoiceLines } from "@/server/ticket-invoice-lines";
 import { readRecord, resolveResource } from "@/server/resources";
@@ -51,7 +54,7 @@ export default async function RecordDetailPage({
   searchParams,
 }: {
   params: Promise<{ resource: string; id: string }>;
-  searchParams: Promise<{ stamp?: string; error?: string; edit?: string }>;
+  searchParams: Promise<{ stamp?: string; error?: string; edit?: string; add_license?: string; edit_license?: string; saved?: string }>;
 }) {
   const { resource: slug, id } = await params;
   const query = await searchParams;
@@ -128,13 +131,23 @@ export default async function RecordDetailPage({
   const unions = upazilas ? await loadUnions(upazilas.map((row) => row.id)) : null;
   const ticketInvoiceVisible = bread?.table === "ticket_invoices" || resource?.table === "ticket_invoices";
   const ticketInvoiceLines = ticketInvoiceVisible ? await loadTicketInvoiceLines(numericId) : null;
+  const companyVisible = bread?.table === "companiers" || resource?.table === "companiers";
+  const companyHierarchy =
+    companyVisible &&
+    (canBrowseTable(user, "licenses") || canMutateTable(user, "licenses", "add") || canMutateTable(user, "licenses", "edit"))
+      ? await loadCompanyLicensesPanelData(numericId)
+      : null;
   const title = bread?.title ?? resource?.title ?? slug;
   const listSlug = bread?.slug ?? resource?.slug ?? slug;
   const isCandidate = resource?.slug === "candidates" || bread?.table === "candidates" || slug === "candidates";
   if (isCandidate) return <CandidateInside id={numericId} stamp={query.stamp === "Y"} error={query.error} />;
 
   const editing = query.edit === String(numericId);
+  const addingLicense = companyVisible && query.add_license === "1";
+  const editingLicenseId =
+    companyVisible && query.edit_license && /^\d+$/.test(query.edit_license) ? Number(query.edit_license) : null;
   const closeHref = `/records/${listSlug}/${numericId}${query.stamp === "Y" ? "?stamp=Y" : ""}`;
+  const detailNotice = savedNotice("License", query.saved);
   return (
     <>
     <section className="record-canvas">
@@ -168,9 +181,20 @@ export default async function RecordDetailPage({
       </header>
       <div className="record-card">
         <div className="record-card-body">
+          {detailNotice ? (
+            <p className="record-success mb-4" role="status">
+              {detailNotice}
+            </p>
+          ) : null}
           <h2 className="record-section-title">Record details</h2>
           <p className="record-section-copy">Values currently stored for this record.</p>
           <dl className="record-grid record-facts">
+            {companyHierarchy ? (
+              <div className="record-fact">
+                <dt>Company Type</dt>
+                <dd>{companyHierarchy.company.entityType}</dd>
+              </div>
+            ) : null}
             {bread
               ? bread.fields.map((field, index) => (
                   <div key={`${field.label}-${index}`} className="record-fact">
@@ -204,8 +228,34 @@ export default async function RecordDetailPage({
       {thanas ? <Thanas rows={thanas} /> : null}
       {upazilas ? <Upazilas rows={upazilas} unions={unions ?? []} /> : null}
       {ticketInvoiceLines ? <TicketInvoiceLines lines={ticketInvoiceLines} /> : null}
+      {companyHierarchy ? (
+        <CompanyLicensesHierarchy
+          data={companyHierarchy}
+          canAddLicense={canMutateTable(user, "licenses", "add")}
+          canEditLicense={canMutateTable(user, "licenses", "edit")}
+          baseHref={`/records/${listSlug}/${numericId}`}
+        />
+      ) : null}
     </section>
     {editing ? <RecordComposer slug={listSlug} mode="edit" id={numericId} error={query.error} closeHref={closeHref} /> : null}
+    {addingLicense ? (
+      <RecordComposer
+        slug="licenses"
+        mode="add"
+        companier={String(numericId)}
+        error={query.error}
+        closeHref={closeHref}
+      />
+    ) : null}
+    {editingLicenseId != null ? (
+      <RecordComposer
+        slug="licenses"
+        mode="edit"
+        id={editingLicenseId}
+        error={query.error}
+        closeHref={closeHref}
+      />
+    ) : null}
     </>
   );
 }

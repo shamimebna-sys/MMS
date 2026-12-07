@@ -117,12 +117,14 @@ describe("candidate journey status", () => {
     expect(html).toContain('aria-current="step"');
     expect(html).toContain("Visa Immigration");
     expect(html.match(/aria-current="step"/g)).toHaveLength(1);
-    expect(html).toContain("lucide-check");
-    expect(html).not.toContain(">03<");
-    expect(html).toContain(">04<");
-    expect(html).toContain(">05<");
-    expect(html).toContain(">06<");
-    expect(html.match(/<svg/g)).toHaveLength(1);
+    expect(html).toContain('data-step-state="completed"');
+    expect(html).toContain('data-step-state="current"');
+    expect(html).toContain('data-step-state="pending"');
+    expect(html).toContain(">3<");
+    expect(html).toContain(">4<");
+    expect(html).toContain(">5<");
+    expect(html).toContain(">6<");
+    expect(html.match(/<svg/g)).toHaveLength(4);
 
     const withoutRecords = renderToStaticMarkup(
       createElement(CandidateJourney, {
@@ -134,9 +136,10 @@ describe("candidate journey status", () => {
         ],
       }),
     );
-    expect(withoutRecords).not.toContain("lucide-check");
-    expect(withoutRecords).toContain(">03<");
-    expect(withoutRecords).toContain(">04<");
+    expect(withoutRecords).not.toContain('data-step-state="completed"');
+    expect(withoutRecords).toContain(">3<");
+    expect(withoutRecords).toContain(">4<");
+    expect(withoutRecords).toContain(">5<");
     expect(withoutRecords).toContain('aria-current="step"');
   });
 });

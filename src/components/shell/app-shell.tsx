@@ -115,8 +115,14 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { logoutAction } from "@/app/login/actions";
 import { Portrait } from "@/components/media/portrait";
+import {
+  findActiveGroupTitle,
+  isNavItemActive,
+  isSingleItemGroup,
+  type SidebarNavGroup,
+} from "@/lib/sidebar-nav";
 
-export type NavGroup = { title: string; items: Array<{ href: string; label: string }> };
+export type NavGroup = SidebarNavGroup;
 
 // ── Icon maps ──────────────────────────────────────────────────────────────
 
@@ -263,15 +269,6 @@ function getItemIcon(label: string, group?: string): LucideIcon {
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-function matchesPath(pathname: string, href: string): boolean {
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
-
-function itemActive(pathname: string, href: string, hrefs: string[]): boolean {
-  if (!matchesPath(pathname, href)) return false;
-  return !hrefs.some((other) => other.length > href.length && matchesPath(pathname, other));
-}
-
 function initials(name: string): string {
   return (
     name
@@ -323,6 +320,8 @@ function NavItem({ href, label, icon: Icon, isActive, expanded, onClick, size = 
       href={href}
       onClick={onClick}
       aria-label={label}
+      aria-current={isActive ? "page" : undefined}
+      data-active={isActive ? "true" : undefined}
       className={[
         "group relative flex items-center rounded-[7px] transition-colors duration-150",
         expanded ? "gap-3 px-3" : "justify-center",
@@ -607,23 +606,34 @@ export function AppShell({
 }) {
   const [open, setOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [openSection, setOpenSection] = useState<string | null>(null);
   const { resolvedTheme, setTheme } = useTheme();
   const pathname = usePathname();
+  const hrefs = [homeHref, ...groups.flatMap((g) => g.items.map((i) => i.href))];
+  const activeGroupTitle = findActiveGroupTitle(pathname, groups, hrefs);
+  const [openSection, setOpenSection] = useState<string | null>(() => activeGroupTitle);
   const [navPath, setNavPath] = useState(pathname);
+  const desktopNavRef = useRef<HTMLElement>(null);
+
   if (pathname !== navPath) {
     setNavPath(pathname);
     setMobileOpen(false);
+    if (activeGroupTitle !== null) {
+      setOpenSection(activeGroupTitle);
+    }
   }
+
+  useEffect(() => {
+    const activeLink = desktopNavRef.current?.querySelector<HTMLElement>('a[data-active="true"]');
+    activeLink?.scrollIntoView({ block: "nearest" });
+  }, [pathname, openSection, open]);
 
   function toggleSection(title: string) {
     setOpenSection((current) => (current === title ? null : title));
   }
 
-  const hrefs = [homeHref, ...groups.flatMap((g) => g.items.map((i) => i.href))];
   const current =
     [{ href: homeHref, label: "Dashboard" }, ...groups.flatMap((g) => g.items)].find((item) =>
-      itemActive(pathname, item.href, hrefs),
+      isNavItemActive(pathname, item.href, hrefs),
     )?.label ?? "Hopline ERP";
 
   // ── Desktop sidebar nav tree ──────────────────────────
@@ -631,6 +641,7 @@ export function AppShell({
   function renderDesktopNav() {
     return (
       <nav
+        ref={desktopNavRef}
         className="flex-1 overflow-y-auto"
         style={{ padding: "8px 12px 16px" }}
         role="navigation"
@@ -641,19 +652,19 @@ export function AppShell({
           href={homeHref}
           label="Dashboard"
           icon={LayoutDashboard}
-          isActive={itemActive(pathname, homeHref, hrefs)}
+          isActive={isNavItemActive(pathname, homeHref, hrefs)}
           expanded={open}
         />
 
         {/* Dynamic groups */}
         {groups.map((group) => {
           const sectionIcon = GROUP_ICON[group.title] ?? Layers;
-          const single = group.items.length === 1 && group.items[0]?.label === group.title;
+          const single = isSingleItemGroup(group);
           const Icon =
             !open && single && group.items[0]
               ? getItemIcon(group.items[0].label, group.title)
               : sectionIcon;
-          const groupActive = group.items.some((item) => itemActive(pathname, item.href, hrefs));
+          const groupActive = group.items.some((item) => isNavItemActive(pathname, item.href, hrefs));
 
           /* ── Collapsed sidebar: only icon, links to first item ── */
           if (!open) {
@@ -689,7 +700,7 @@ export function AppShell({
           /* ── Single-item group (no section wrapper) ── */
           if (single && group.items[0]) {
             const item = group.items[0];
-            const isActive = itemActive(pathname, item.href, hrefs);
+            const isActive = isNavItemActive(pathname, item.href, hrefs);
             return (
               <div key={group.title} className="mt-0.5">
                 <NavItem
@@ -718,7 +729,7 @@ export function AppShell({
               {sectionOpen ? (
                 <div className="mt-0.5 mb-1 space-y-px" style={{ paddingLeft: 20 }}>
                   {group.items.map((item) => {
-                    const isActive = itemActive(pathname, item.href, hrefs);
+                    const isActive = isNavItemActive(pathname, item.href, hrefs);
                     return (
                       <NavItem
                         key={item.href}
@@ -949,7 +960,7 @@ export function AppShell({
                   href={homeHref}
                   label="Dashboard"
                   icon={LayoutDashboard}
-                  isActive={itemActive(pathname, homeHref, hrefs)}
+                  isActive={isNavItemActive(pathname, homeHref, hrefs)}
                   expanded
                   onClick={() => setMobileOpen(false)}
                 />
@@ -957,12 +968,12 @@ export function AppShell({
                 {/* Groups */}
                 {groups.map((group) => {
                   const Icon = GROUP_ICON[group.title] ?? Layers;
-                  const single = group.items.length === 1 && group.items[0]?.label === group.title;
-                  const groupActive = group.items.some((item) => itemActive(pathname, item.href, hrefs));
+                  const single = isSingleItemGroup(group);
+                  const groupActive = group.items.some((item) => isNavItemActive(pathname, item.href, hrefs));
 
                   if (single && group.items[0]) {
                     const item = group.items[0];
-                    const isActive = itemActive(pathname, item.href, hrefs);
+                    const isActive = isNavItemActive(pathname, item.href, hrefs);
                     return (
                       <div key={group.title} className="mt-0.5">
                         <NavItem
@@ -991,7 +1002,7 @@ export function AppShell({
                       {sectionOpen ? (
                         <div className="mt-0.5 mb-1 space-y-px" style={{ paddingLeft: 20 }}>
                           {group.items.map((item) => {
-                            const isActive = itemActive(pathname, item.href, hrefs);
+                            const isActive = isNavItemActive(pathname, item.href, hrefs);
                             return (
                               <NavItem
                                 key={item.href}

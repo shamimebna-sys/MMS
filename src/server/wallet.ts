@@ -1,7 +1,7 @@
 import type { AccessUser } from "@/lib/auth/permissions";
 import { walletBalanceSql, walletLedgerScope, walletPaymentWhere } from "@/lib/auth/wallet-scope";
 import { addDecimal } from "@/lib/money";
-import { formatLedgerMoney, runningLedgerBalances } from "@/lib/payment-ledger";
+import { euroAmount, formatLedgerMoney, runningLedgerBalances } from "@/lib/payment-ledger";
 import { mediaUrl } from "@/lib/media";
 import { pool } from "@/lib/db";
 
@@ -120,7 +120,10 @@ export async function loadWallet(user: AccessUser, query: string, page: number, 
       description: row.description,
       amountLabel: formatLedgerMoney(row.symbol, row.amount),
       documentHref: document ? mediaUrl(document) : "",
-      euroRate: row.currency_id === 1 ? `${addDecimal(row.rate, "0")} ${row.symbol}` : "",
+      euroRate:
+        row.currency_id === 1 && Number(row.rate) > 0
+          ? `${addDecimal(row.rate, "0")} ${row.symbol} (${formatLedgerMoney("€", euroAmount(row.amount, row.currency_id, row.rate))})`
+          : "",
       status,
       balanceLabel: formatLedgerMoney("€", balance),
     } satisfies WalletEntry;

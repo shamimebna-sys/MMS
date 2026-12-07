@@ -6,7 +6,7 @@ import { FileValue } from "@/components/media/file-value";
 import { ListingPager, ListingShell, savedNotice, StatusPill } from "@/components/records/listing-frame";
 import { addLabel, isStatusColumn, listingCountLabel, listingDescription } from "@/components/records/listing";
 import { PaymentApprovalButton } from "@/components/records/payment-approval-button";
-import { RowActions } from "@/components/records/row-actions";
+import { RowActions, type ExtraAction } from "@/components/records/row-actions";
 import { isStoredFileImageRef } from "@/components/records/user-listing-avatar";
 import { UserListingAvatar } from "@/components/records/user-listing-avatar-view";
 
@@ -14,22 +14,24 @@ function CellValue({ value }: { value: string }) {
   return <FileValue value={value} className="h-10 w-10 rounded-md object-cover" />;
 }
 
-function pageHref(slug: string, page: number, q: string, candidate: string, exam: string, size: number): string {
+function pageHref(slug: string, page: number, q: string, candidate: string, exam: string, agent: string, size: number): string {
   const params = new URLSearchParams();
   if (q) params.set("q", q);
   if (candidate) params.set("candidate", candidate);
   if (exam) params.set("exam", exam);
+  if (agent) params.set("agent", agent);
   if (size !== 10) params.set("size", String(size));
   if (page > 1) params.set("page", String(page));
   const text = params.toString();
   return `/records/${slug}${text ? `?${text}` : ""}`;
 }
 
-function createHref(slug: string, page: number, q: string, candidate: string, exam: string, size: number): string {
+function createHref(slug: string, page: number, q: string, candidate: string, exam: string, agent: string, size: number): string {
   const params = new URLSearchParams();
   if (q) params.set("q", q);
   if (candidate) params.set("candidate", candidate);
   if (exam) params.set("exam", exam);
+  if (agent) params.set("agent", agent);
   if (size !== 10) params.set("size", String(size));
   if (page > 1) params.set("page", String(page));
   params.set("create", "1");
@@ -46,6 +48,7 @@ export function BreadTable({
   canView = true,
   linkRows,
   exam = "",
+  agent = "",
   extraFor,
   embedded = false,
   saved,
@@ -59,7 +62,8 @@ export function BreadTable({
   canView?: boolean;
   linkRows: boolean;
   exam?: string;
-  extraFor?: (id: number) => Array<{ href: string; label: string }>;
+  agent?: string;
+  extraFor?: (id: number) => ExtraAction[];
   embedded?: boolean;
   saved?: string;
 }) {
@@ -70,6 +74,8 @@ export function BreadTable({
   const notice = savedNotice(bread.title, saved);
   const isPayments = bread.table === "payments" || bread.slug === "payments";
   const isTeachers = bread.table === "teachers" || bread.slug === "teachers";
+  const isTicketInvoices = bread.table === "ticket_invoices" || bread.slug === "ticket-invoices";
+  const ticketInvoiceNowrap = new Set(["invoice no", "invoice date", "ticket no", "flight date", "flight time", "total", "status"]);
   const statusColumn = isPayments ? bread.columns.find((column) => isStatusColumn(column.label)) : undefined;
 
   return (
@@ -81,7 +87,7 @@ export function BreadTable({
       notice={notice ? <p className="record-success" role="status">{notice}</p> : null}
       action={
         canCreate ? (
-          <Link href={createHref(bread.slug, bread.page, q, candidate, exam, bread.pageSize)} scroll={false} className="listing-cta">
+          <Link href={createHref(bread.slug, bread.page, q, candidate, exam, agent, bread.pageSize)} scroll={false} className="listing-cta">
             <Plus className="h-4 w-4" />
             {addLabel(bread.title)}
           </Link>
@@ -91,6 +97,7 @@ export function BreadTable({
         <form className="listing-toolbar" action={`/records/${bread.slug}`}>
           {candidate ? <input type="hidden" name="candidate" value={candidate} /> : null}
           {exam ? <input type="hidden" name="exam" value={exam} /> : null}
+          {agent ? <input type="hidden" name="agent" value={agent} /> : null}
           <label className="listing-search">
             <span className="sr-only">Search {bread.title}</span>
             <Search className="listing-search-icon" />
@@ -115,7 +122,7 @@ export function BreadTable({
             Search
           </button>
           {filtered ? (
-            <Link href={pageHref(bread.slug, 1, "", candidate, exam, 10)} className="listing-clear">
+            <Link href={pageHref(bread.slug, 1, "", candidate, exam, agent, 10)} className="listing-clear">
               Clear all
             </Link>
           ) : null}
@@ -125,12 +132,12 @@ export function BreadTable({
         <ListingPager
           page={bread.page}
           pages={pages}
-          previousHref={bread.page > 1 ? pageHref(bread.slug, bread.page - 1, q, candidate, exam, bread.pageSize) : null}
-          nextHref={bread.page < pages ? pageHref(bread.slug, bread.page + 1, q, candidate, exam, bread.pageSize) : null}
+          previousHref={bread.page > 1 ? pageHref(bread.slug, bread.page - 1, q, candidate, exam, agent, bread.pageSize) : null}
+          nextHref={bread.page < pages ? pageHref(bread.slug, bread.page + 1, q, candidate, exam, agent, bread.pageSize) : null}
         />
       }
     >
-      <table className="listing-table">
+      <table className={isTicketInvoices ? "listing-table listing-table-ticket-invoices" : "listing-table"}>
         <thead>
           <tr>
             {bread.columns.map((column) => (
@@ -154,8 +161,9 @@ export function BreadTable({
             <tr key={row.id}>
               {bread.columns.map((column, index) => {
                 const value = row.cells[column.key] || "";
+                const nowrap = isTicketInvoices && ticketInvoiceNowrap.has(column.label.trim().toLowerCase());
                 return (
-                  <td key={column.key}>
+                  <td key={column.key} className={nowrap ? "whitespace-nowrap" : undefined}>
                     {bread.slug === "users" && isStoredFileImageRef(value) ? (
                       <UserListingAvatar src={value} />
                     ) : linkRows && canView && index === 0 && !isImagePath(value) ? (

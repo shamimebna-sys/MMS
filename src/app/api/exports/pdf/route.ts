@@ -1,6 +1,10 @@
 import { getCurrentUser, requestIp } from "@/server/current-user";
 import { loadDashboard } from "@/server/dashboard";
-import { pdfBuffer, type PdfOptions, type PdfSection } from "@/server/exports";
+import { pdfBuffer, receiptVoucherPdfBuffer, ticketInvoicePdfBuffer, type PdfOptions, type PdfSection } from "@/server/exports";
+import { amountToWords } from "@/lib/amount-words";
+import { canOperateTicketInvoiceMoneyReceipt } from "@/lib/ticket-invoice-money-receipts";
+import { legacyStorageUrl, normalizeMediaPath } from "@/lib/media";
+import { resolveLocalDiskMedia } from "@/server/local-media";
 import { announcementClassGroupExportLines, loadAnnouncementClassGroups } from "@/server/announcement-class-groups";
 import { experienceExportLines, loadExperiences } from "@/server/experiences";
 import { educationExportLines, loadEducations } from "@/server/educations";
@@ -14,12 +18,34 @@ import { loadNotificationClassGroups, notificationClassGroupExportLines } from "
 import { invoiceCandidateExportLines, loadInvoiceCandidates } from "@/server/invoice-candidates";
 import { licensePositionExportLines, loadLicensePositions } from "@/server/license-positions";
 import { invoiceLineExportLines, loadInvoiceLines } from "@/server/invoice-lines";
-import { loadTicketInvoiceLines, ticketInvoiceLineExportLines } from "@/server/ticket-invoice-lines";
+import { loadTicketInvoiceLines } from "@/server/ticket-invoice-lines";
 import { displayValue } from "@/lib/utils";
+import { pool } from "@/lib/db";
 import { getResource, readRecord } from "@/server/resources";
 import { writeAudit } from "@/server/audit";
 
 export const dynamic = "force-dynamic";
+
+async function loadImageDataUrl(rawPath: string): Promise<string | null> {
+  const relative = normalizeMediaPath(rawPath).replace(/^\/+/, "");
+  if (!relative || relative.includes("..") || relative.startsWith("api/")) return null;
+  const local = await resolveLocalDiskMedia(relative);
+  if (local && (local.mimeType === "image/jpeg" || local.mimeType === "image/png")) {
+    return `data:${local.mimeType};base64,${local.bytes.toString("base64")}`;
+  }
+  const remote = legacyStorageUrl(relative);
+  if (!remote) return null;
+  try {
+    const res = await fetch(remote, { redirect: "follow" });
+    if (!res.ok) return null;
+    const type = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (type !== "image/jpeg" && type !== "image/png") return null;
+    const bytes = Buffer.from(await res.arrayBuffer());
+    return `data:${type};base64,${bytes.toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
@@ -27,6 +53,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   try {
     let title = "MMS report";
+    let filename = "mms-report.pdf";
     let lines: string[] = [];
     let pdfOptions: PdfOptions = {};
     if (url.searchParams.get("kind") === "pipeline") {
@@ -78,8 +105,68 @@ export async function GET(request: Request) {
         sections,
       };
     } else {
-      const resource = getResource(url.searchParams.get("resource") ?? "");
+      const resourceParam = url.searchParams.get("resource") ?? "";
       const id = Number(url.searchParams.get("id"));
+      if ((resourceParam === "ticket_invoice_money_receipts" || resourceParam === "ticket-invoice-money-receipts") && Number.isInteger(id) && id > 0) {
+        if (!canOperateTicketInvoiceMoneyReceipt(user, "read")) return new Response("Not found", { status: 404 });
+        const rRes = await pool.query(
+          `SELECT r.*,
+                  to_char(r.receipt_date, 'Mon DD, YYYY') AS receipt_date_fmt,
+                  t.invoice_no AS invoice_no,
+                  COALESCE(t.currency, 'EURO') AS currency,
+                  tc.name AS tc_name, tc.address AS tc_address, tc.mobile AS tc_mobile, tc.email AS tc_email,
+                  tc.logo AS tc_logo, tc.signature AS tc_signature
+           FROM ticket_invoice_money_receipts r
+           LEFT JOIN ticket_invoices t ON t.id = r.ticket_invoice_id
+           LEFT JOIN ticket_companies tc ON tc.id = COALESCE(t.ticket_company_id, 1)
+           WHERE r.id = $1
+           LIMIT 1`,
+          [id],
+        );
+        const rec = rRes.rows[0] as Record<string, unknown> | undefined;
+        if (!rec) return new Response("Not found", { status: 404 });
+        const val = (v: unknown) => (v == null ? "" : String(v).trim());
+        const amountNum = Number(rec.amount ?? 0);
+        const safeAmt = Number.isFinite(amountNum) ? amountNum : 0;
+        const currency = val(rec.currency).toUpperCase() || "EURO";
+        const isTaka = currency === "TAKA" || currency === "BDT" || currency === "TK";
+        const sym = isTaka ? "৳" : "€";
+        const receiptNo = val(rec.receipt_no) || String(id);
+        const safeNo = receiptNo.replace(/[^A-Za-z0-9_-]/g, "") || String(id);
+        const [logoDataUrl, signatureDataUrl] = await Promise.all([
+          loadImageDataUrl(val(rec.tc_logo)),
+          loadImageDataUrl(val(rec.tc_signature)),
+        ]);
+        const body = await receiptVoucherPdfBuffer({
+          companyName: val(rec.tc_name) || "E & A AIR INTERNATIONAL",
+          companyAddress: val(rec.tc_address) || "UTTRA DHAKA",
+          companyMobile: val(rec.tc_mobile) || "01711606564",
+          companyEmail: val(rec.tc_email) || "euromail1992@gmail.com",
+          logoDataUrl,
+          signatureDataUrl,
+          invoiceNo: val(rec.invoice_no) || val(rec.ticket_invoice_id) || "—",
+          receiptNo,
+          receivedFrom: val(rec.received_from),
+          amountFormatted: `${sym}${safeAmt.toFixed(2)}`,
+          amountWords: amountToWords(safeAmt, isTaka ? "Taka" : "Euro", isTaka ? "Paisa" : "Cents"),
+          paymentMethod: val(rec.payment_method) || "Cash",
+          transactionNo: val(rec.transaction_no),
+          receivedFor: val(rec.received_for) || "Air Ticket",
+          receiptDate: val(rec.receipt_date_fmt),
+          recipient: val(rec.recipient),
+        });
+        await writeAudit({ userId: user.id, action: "export_pdf", entityType: "reports", ip: await requestIp() });
+        return new Response(new Uint8Array(body), {
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": `attachment; filename="Receipt-${safeNo}.pdf"`,
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            Pragma: "no-cache",
+            Expires: "0",
+          },
+        });
+      }
+      const resource = getResource(resourceParam);
       if (!resource || !Number.isInteger(id)) return new Response("Unknown record", { status: 404 });
       const row = await readRecord(resource, user, id);
       if (!row) return new Response("Not found", { status: 404 });
@@ -113,34 +200,135 @@ export async function GET(request: Request) {
         relatedLines.push(...upazilaUnionExportLines(upazilas, await loadUnions(upazilas.map((row) => row.id))));
       }
       if (resource.table === "ticket_invoices") {
-        relatedLines.push(...ticketInvoiceLineExportLines(await loadTicketInvoiceLines(id)));
-      }
-      lines = [...lines, ...relatedLines];
-      const sections: PdfSection[] = [{ kind: "kv", title: "Record Details", rows: primaryRows }];
-      if (relatedLines.length > 0) {
-        sections.push({
-          kind: "table",
-          title: "Related Items",
-          columns: ["Item", "Details"],
-          rows: relatedLines.map((entry) => {
-            const colon = entry.indexOf(":");
-            return colon > 0 ? [entry.slice(0, colon).trim(), entry.slice(colon + 1).trim()] : ["Detail", entry.trim()];
-          }),
+        const tiLines = await loadTicketInvoiceLines(id);
+        const tiRes = await pool.query(
+          `SELECT t.*,
+                  to_char(t.invoice_date, 'YYYY-MM-DD') AS invoice_date_fmt,
+                  to_char(t.flight_date, 'YYYY-MM-DD') AS flight_date_fmt,
+                  tc.name AS tc_name, tc.address AS tc_address, tc.mobile AS tc_mobile, tc.email AS tc_email,
+                  tc.logo AS tc_logo, tc.signature AS tc_signature,
+                  tc.bank_account_name_1 AS tc_bank_account_name_1, tc.bank_account_no_1 AS tc_bank_account_no_1,
+                  tc.bank_name_1 AS tc_bank_name_1, tc.bank_branch_name_1 AS tc_bank_branch_name_1,
+                  tc.bank_swift_no_1 AS tc_bank_swift_no_1, tc.bank_iban_no_1 AS tc_bank_iban_no_1,
+                  tc.bank_account_name_2 AS tc_bank_account_name_2, tc.bank_account_no_2 AS tc_bank_account_no_2,
+                  tc.bank_name_2 AS tc_bank_name_2, tc.bank_branch_name_2 AS tc_bank_branch_name_2,
+                  tc.bank_swift_no_2 AS tc_bank_swift_no_2, tc.bank_iban_no_2 AS tc_bank_iban_no_2
+           FROM ticket_invoices t
+           LEFT JOIN ticket_companies tc ON tc.id = COALESCE(t.ticket_company_id, 1)
+           WHERE t.id = $1
+           LIMIT 1`,
+          [id],
+        );
+        const inv = tiRes.rows[0] as Record<string, unknown> | undefined;
+        const val = (v: unknown) => (v == null ? "" : String(v).trim());
+        const fmtMoney = (v: unknown) => {
+          const n = Number(v ?? 0);
+          return (Number.isFinite(n) ? n : 0).toFixed(2);
+        };
+        const invoiceNo = val(inv?.invoice_no) || String(id);
+        const safeNo = invoiceNo.replace(/[^A-Za-z0-9_-]/g, "");
+        filename = `Invoice-${safeNo || id}.pdf`;
+        const currency = val(inv?.currency).toUpperCase() || "EURO";
+        const sym = currency === "TAKA" || currency === "BDT" || currency === "TK" ? "৳" : currency === "USD" ? "$" : "€";
+        const routeStr = [val(inv?.route_from), val(inv?.route_to)].filter(Boolean).join("-");
+        const activeLines = tiLines.filter(
+          (line) => line.name || line.candidateId || Number(line.quantity || 0) > 0 || Number(line.total || 0) > 0,
+        );
+        const [logoDataUrl, signatureDataUrl] = await Promise.all([
+          loadImageDataUrl(val(inv?.tc_logo)),
+          loadImageDataUrl(val(inv?.tc_signature)),
+        ]);
+        const body = await ticketInvoicePdfBuffer({
+          companyName: val(inv?.tc_name) || "E & A AIR INTERNATIONAL",
+          companyAddress: val(inv?.tc_address) || "UTTRA DHAKA",
+          companyMobile: val(inv?.tc_mobile) || "01711606564",
+          companyEmail: val(inv?.tc_email) || "euromail1992@gmail.com",
+          logoDataUrl,
+          signatureDataUrl,
+          invoiceNo,
+          invoiceDate: val(inv?.invoice_date_fmt),
+          customerId: val(inv?.bill_to_code),
+          terms: val(inv?.bill_to_terms),
+          billToName: val(inv?.bill_to_name),
+          billToAddress: val(inv?.bill_to_address),
+          billToMobile: val(inv?.bill_to_mobile),
+          billToEmail: val(inv?.bill_to_email),
+          route: routeStr,
+          airline: val(inv?.airline),
+          pnr: val(inv?.ticket_no),
+          flightDate: val(inv?.flight_date_fmt),
+          flightTime: val(inv?.flight_time),
+          currency,
+          currencySymbol: sym,
+          lines: activeLines.map((line, index) => ({
+            sl: index + 1,
+            description: [line.name, line.passportNo ? `(${line.passportNo})` : ""].filter(Boolean).join(" ") || "Air Ticket",
+            qty: line.quantity || "1",
+            unitPrice: fmtMoney(line.unitPrice),
+            amount: fmtMoney(line.total),
+          })),
+          subtotal: fmtMoney(inv?.subtotal),
+          taxRate: fmtMoney(inv?.tax_rate),
+          taxAmount: fmtMoney(inv?.tax_amount),
+          total: fmtMoney(inv?.total),
+          bank1: {
+            accountNo: val(inv?.bank_account_no_1) || val(inv?.tc_bank_account_no_1) || "2079189150001",
+            accountName: val(inv?.bank_account_name_1) || val(inv?.tc_bank_account_name_1) || "E AND A AIR INTERNATIONAL",
+            branchName: val(inv?.bank_branch_name_1) || val(inv?.tc_bank_branch_name_1) || "NOWAPARA",
+            bankName: val(inv?.bank_name_1) || val(inv?.tc_bank_name_1) || "BRAC BANK LTD",
+            swiftNo: val(inv?.bank_swift_no_1) || val(inv?.tc_bank_swift_no_1) || "BRAKBDDH",
+            ibanNo: val(inv?.bank_iban_no_1) || val(inv?.tc_bank_iban_no_1) || "060411639 (Routing number)",
+          },
+          bank2: {
+            accountNo: val(inv?.bank_account_no_2) || val(inv?.tc_bank_account_no_2) || "1301000650319",
+            accountName: val(inv?.bank_account_name_2) || val(inv?.tc_bank_account_name_2) || "E&A AIR INTERNATIONAL",
+            branchName: val(inv?.bank_branch_name_2) || val(inv?.tc_bank_branch_name_2) || "KHULNA",
+            bankName: val(inv?.bank_name_2) || val(inv?.tc_bank_name_2) || "MUTUAL TRUST BANK PLC",
+            swiftNo: val(inv?.bank_swift_no_2) || val(inv?.tc_bank_swift_no_2) || "MTBLBDDHTSM",
+            ibanNo: val(inv?.bank_iban_no_2) || val(inv?.tc_bank_iban_no_2),
+          },
         });
+        await writeAudit({ userId: user.id, action: "export_pdf", entityType: "reports", ip: await requestIp() });
+        return new Response(new Uint8Array(body), {
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": `attachment; filename="${filename.replace(/["\r\n]/g, "")}"`,
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            Pragma: "no-cache",
+            Expires: "0",
+          },
+        });
+      } else {
+        filename = `${resource.slug}-${id}.pdf`;
+        lines = [...lines, ...relatedLines];
+        const sections: PdfSection[] = [{ kind: "kv", title: "Record Details", rows: primaryRows }];
+        if (relatedLines.length > 0) {
+          sections.push({
+            kind: "table",
+            title: "Related Items",
+            columns: ["Item", "Details"],
+            rows: relatedLines.map((entry) => {
+              const colon = entry.indexOf(":");
+              return colon > 0 ? [entry.slice(0, colon).trim(), entry.slice(colon + 1).trim()] : ["Detail", entry.trim()];
+            }),
+          });
+        }
+        pdfOptions = {
+          subtitle: `${resource.title} Record Export`,
+          badge: `ID #${id}`,
+          sections,
+        };
       }
-      pdfOptions = {
-        subtitle: `${resource.title} Record Export`,
-        badge: `ID #${id}`,
-        sections,
-      };
     }
     const body = await pdfBuffer(title, lines, pdfOptions);
     await writeAudit({ userId: user.id, action: "export_pdf", entityType: "reports", ip: await requestIp() });
     return new Response(new Uint8Array(body), {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": 'attachment; filename="mms-report.pdf"',
-        "Cache-Control": "no-store",
+        "Content-Disposition": `attachment; filename="${filename.replace(/["\r\n]/g, "")}"`,
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+        Pragma: "no-cache",
+        Expires: "0",
       },
     });
   } catch {

@@ -1,8 +1,30 @@
 import { pool } from "@/lib/db";
-import type { StoredLicensePosition } from "@/lib/license-positions";
+import {
+  evaluateLicensePositionQuota,
+  normalizeCompanyEntityType,
+  type LicensePositionAssignment,
+  type StoredLicensePosition,
+} from "@/lib/license-positions";
+import type { SqlClient } from "@/lib/payment-ledger";
 
-export type { LicensePositionView, StoredLicensePosition } from "@/lib/license-positions";
-export { licensePositionExportLines, presentLicensePosition } from "@/lib/license-positions";
+export type { LicensePositionAssignment, LicensePositionView, StoredLicensePosition } from "@/lib/license-positions";
+export {
+  evaluateLicensePositionQuota,
+  licensePositionExportLines,
+  normalizeCompanyEntityType,
+  parseLicensePositionsPayload,
+  presentLicensePosition,
+} from "@/lib/license-positions";
+
+export type LicensePositionOption = {
+  id: string;
+  title: string;
+};
+
+export type LicensePositionDraft = {
+  positionId: string;
+  quantity: string;
+};
 
 function text(value: unknown): string {
   if (value == null) return "";
@@ -32,4 +54,305 @@ export async function loadLicensePositions(licenseId: number): Promise<StoredLic
     createdAt: text(row.created_at),
     updatedAt: text(row.updated_at),
   }));
+}
+
+export async function loadLicensePositionEditorData(
+  licenseId: number | null,
+): Promise<{ options: LicensePositionOption[]; initialRows: LicensePositionDraft[] }> {
+  const [positionsRes, stored] = await Promise.all([
+    pool.query<{ id: string; title: string }>(
+      `SELECT id::text AS id, COALESCE(title, '') AS title
+       FROM positions
+       WHERE btrim(COALESCE(status, 'A')) = 'A'
+       ORDER BY title ASC, id ASC`,
+    ),
+    licenseId != null ? loadLicensePositions(licenseId) : Promise.resolve([]),
+  ]);
+
+  const options: LicensePositionOption[] = positionsRes.rows.map((row) => ({
+    id: text(row.id),
+    title: text(row.title) || `Position #${row.id}`,
+  }));
+  const seenOption = new Set(options.map((item) => item.id));
+
+  const seenAssigned = new Set<string>();
+  const initialRows: LicensePositionDraft[] = [];
+  for (const row of stored) {
+    const qty = Number(row.quantity);
+    if (!row.positionId || !Number.isFinite(qty) || qty <= 0) continue;
+    if (seenAssigned.has(row.positionId)) continue;
+    seenAssigned.add(row.positionId);
+    if (!seenOption.has(row.positionId)) {
+      seenOption.add(row.positionId);
+      options.push({ id: row.positionId, title: row.title || `Deleted Position #${row.positionId}` });
+    }
+    initialRows.push({ positionId: row.positionId, quantity: String(Math.floor(qty)) });
+  }
+
+  return { options, initialRows };
+}
+
+export async function replaceLicensePositions(
+  db: SqlClient,
+  licenseId: number,
+  rows: LicensePositionAssignment[],
+): Promise<void> {
+  await db.query(`DELETE FROM license_positions WHERE license_id = $1`, [licenseId]);
+  for (const row of rows) {
+    await db.query(
+      `INSERT INTO license_positions (license_id, position_id, quantity, created_at, updated_at)
+       VALUES ($1, $2, $3, NOW(), NOW())`,
+      [licenseId, row.positionId, row.quantity],
+    );
+  }
+}
+
+export async function assertCandidatePositionQuota(
+  db: SqlClient,
+  input: {
+    companierId: number | null;
+    positionId: number | null;
+    candidateId: number | null;
+    status: string | null;
+  },
+): Promise<void> {
+  if (input.companierId == null || input.positionId == null) return;
+  if (input.companierId <= 0 || input.positionId <= 0) return;
+  if ((input.status ?? "A").trim().toUpperCase() === "I") return;
+
+  const [quotaRes, anyRes, assignedRes, posRes] = await Promise.all([
+    db.query<{ total_quota: string }>(
+      `SELECT COALESCE(SUM(COALESCE(lp.quantity, 0)), 0)::text AS total_quota
+       FROM license_positions lp
+       JOIN licenses l ON l.id = lp.license_id
+       WHERE l.companier_id = $1
+         AND lp.position_id = $2
+         AND btrim(COALESCE(l.status, 'A')) = 'A'
+         AND COALESCE(lp.quantity, 0) > 0`,
+      [input.companierId, input.positionId],
+    ),
+    db.query<{ cnt: string }>(
+      `SELECT COUNT(*)::text AS cnt
+       FROM license_positions lp
+       JOIN licenses l ON l.id = lp.license_id
+       WHERE l.companier_id = $1
+         AND btrim(COALESCE(l.status, 'A')) = 'A'
+         AND COALESCE(lp.quantity, 0) > 0`,
+      [input.companierId],
+    ),
+    db.query<{ cnt: string }>(
+      `SELECT COUNT(*)::text AS cnt
+       FROM candidates
+       WHERE deleted_at IS NULL
+         AND companier_id = $1
+         AND position_id = $2
+         AND btrim(COALESCE(status, 'A')) <> 'I'
+         AND ($3::int IS NULL OR id <> $3::int)`,
+      [input.companierId, input.positionId, input.candidateId],
+    ),
+    db.query<{ title: string | null }>(`SELECT title FROM positions WHERE id = $1 LIMIT 1`, [input.positionId]),
+  ]);
+
+  const error = evaluateLicensePositionQuota({
+    positionTitle: text(posRes.rows[0]?.title) || `Position #${input.positionId}`,
+    totalQuota: Number(quotaRes.rows[0]?.total_quota ?? 0),
+    assignedCount: Number(assignedRes.rows[0]?.cnt ?? 0),
+    companyHasLicensedPositions: Number(anyRes.rows[0]?.cnt ?? 0) > 0,
+  });
+  if (error) throw new Error(error);
+}
+
+export type AssignedCandidateBrief = {
+  id: number;
+  code: string;
+  name: string;
+  passportNo: string;
+  mobile: string;
+  status: string;
+  agentName: string;
+};
+
+export type CompanyLicensePositionSummary = {
+  positionId: string;
+  title: string;
+  quantity: number;
+  assignedCount: number;
+  remainingCount: number;
+  candidates: AssignedCandidateBrief[];
+};
+
+export type CompanyLicenseSummary = {
+  id: number;
+  licenseNo: string;
+  status: string;
+  startDate: string;
+  expireDate: string;
+  licenseFilePath: string;
+  positions: CompanyLicensePositionSummary[];
+};
+
+export type CompanyLicensesPanelData = {
+  company: {
+    id: number;
+    code: string;
+    name: string;
+    entityType: "Company" | "Individual";
+    email: string;
+    mobile: string;
+    address: string;
+    status: string;
+  };
+  licenses: CompanyLicenseSummary[];
+  positionOptions: LicensePositionOption[];
+};
+
+export async function loadCompanyLicensesPanelData(companyId: number): Promise<CompanyLicensesPanelData | null> {
+  const companyRes = await pool.query<{
+    id: number;
+    code: string | null;
+    name: string | null;
+    owner_name: string | null;
+    email: string | null;
+    mobile: string | null;
+    address: string | null;
+    status: string | null;
+  }>(
+    `SELECT id, code, name, owner_name, email, mobile, address, btrim(COALESCE(status, 'A')) AS status
+     FROM companiers
+     WHERE id = $1 AND deleted_at IS NULL
+     LIMIT 1`,
+    [companyId],
+  );
+  const companyRow = companyRes.rows[0];
+  if (!companyRow) return null;
+
+  const [licensesRes, candidatesRes, editorData] = await Promise.all([
+    pool.query<{
+      id: number;
+      license_no: string | null;
+      status: string | null;
+      start_date: string | null;
+      expire_date: string | null;
+      license_file_path: string | null;
+    }>(
+      `SELECT id,
+              license_no,
+              btrim(COALESCE(status, 'A')) AS status,
+              COALESCE(to_char(license_start_date, 'YYYY-MM-DD'), '') AS start_date,
+              COALESCE(to_char(license_expire_date, 'YYYY-MM-DD'), '') AS expire_date,
+              COALESCE(license_file_path, '') AS license_file_path
+       FROM licenses
+       WHERE companier_id = $1
+       ORDER BY id DESC`,
+      [companyId],
+    ),
+    pool.query<{
+      id: number;
+      code: string | null;
+      name: string | null;
+      passport_no: string | null;
+      mobile: string | null;
+      status: string | null;
+      position_id: string | null;
+      agent_name: string | null;
+    }>(
+      `SELECT c.id,
+              c.code,
+              c.name,
+              c.passport_no,
+              c.mobile,
+              btrim(COALESCE(c.status, 'A')) AS status,
+              c.position_id::text AS position_id,
+              COALESCE(a.name, '') AS agent_name
+       FROM candidates c
+       LEFT JOIN agents a ON a.id = c.agent_id
+       WHERE c.deleted_at IS NULL
+         AND c.companier_id = $1
+         AND c.position_id IS NOT NULL
+         AND btrim(COALESCE(c.status, 'A')) <> 'I'
+       ORDER BY c.id DESC`,
+      [companyId],
+    ),
+    loadLicensePositionEditorData(null),
+  ]);
+
+  const candidatesByPos = new Map<string, AssignedCandidateBrief[]>();
+  for (const row of candidatesRes.rows) {
+    const posId = text(row.position_id);
+    if (!posId) continue;
+    const rawStatus = text(row.status).toUpperCase();
+    const statusLabel = rawStatus === "A" ? "Active" : rawStatus === "P" ? "Pending" : rawStatus || "Active";
+    const list = candidatesByPos.get(posId) ?? [];
+    list.push({
+      id: Number(row.id),
+      code: text(row.code),
+      name: text(row.name) || `Candidate #${row.id}`,
+      passportNo: text(row.passport_no),
+      mobile: text(row.mobile),
+      status: statusLabel,
+      agentName: text(row.agent_name),
+    });
+    candidatesByPos.set(posId, list);
+  }
+
+  const licenseIds = licensesRes.rows.map((row) => Number(row.id));
+  const positionsByLicense = new Map<number, CompanyLicensePositionSummary[]>();
+  if (licenseIds.length > 0) {
+    const lpRes = await pool.query<{
+      license_id: number;
+      position_id: string;
+      title: string | null;
+      quantity: number | null;
+    }>(
+      `SELECT lp.license_id,
+              lp.position_id::text AS position_id,
+              COALESCE(p.title, '') AS title,
+              lp.quantity
+       FROM license_positions lp
+       LEFT JOIN positions p ON p.id = lp.position_id
+       WHERE lp.license_id = ANY($1::int[])
+         AND COALESCE(lp.quantity, 0) > 0
+       ORDER BY lp.id ASC`,
+      [licenseIds],
+    );
+    for (const row of lpRes.rows) {
+      const lid = Number(row.license_id);
+      const posId = text(row.position_id);
+      const qty = Number(row.quantity ?? 0);
+      const assigned = candidatesByPos.get(posId) ?? [];
+      const list = positionsByLicense.get(lid) ?? [];
+      list.push({
+        positionId: posId,
+        title: text(row.title) || `Deleted Position #${posId}`,
+        quantity: qty,
+        assignedCount: assigned.length,
+        remainingCount: Math.max(0, qty - assigned.length),
+        candidates: assigned,
+      });
+      positionsByLicense.set(lid, list);
+    }
+  }
+
+  return {
+    company: {
+      id: Number(companyRow.id),
+      code: text(companyRow.code),
+      name: text(companyRow.name) || `Company #${companyRow.id}`,
+      entityType: normalizeCompanyEntityType(companyRow.owner_name),
+      email: text(companyRow.email),
+      mobile: text(companyRow.mobile),
+      address: text(companyRow.address),
+      status: text(companyRow.status) === "I" ? "Inactive" : "Active",
+    },
+    licenses: licensesRes.rows.map((row) => ({
+      id: Number(row.id),
+      licenseNo: text(row.license_no) || `#${row.id}`,
+      status: text(row.status) === "I" ? "Inactive" : "Active",
+      startDate: text(row.start_date),
+      expireDate: text(row.expire_date),
+      licenseFilePath: text(row.license_file_path),
+      positions: positionsByLicense.get(Number(row.id)) ?? [],
+    })),
+    positionOptions: editorData.options,
+  };
 }

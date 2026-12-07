@@ -1,10 +1,12 @@
 import { ArrowLeft, Upload } from "lucide-react";
+import type { ReactNode } from "react";
 import { FileValue } from "@/components/media/file-value";
 import { storedFiles } from "@/lib/media";
 import { BreadFormShell, type FormActionState } from "@/components/records/bread-form-shell";
 import { CreateSectionHeading } from "@/components/records/create-section";
 import { DigitPhoneInput } from "@/components/records/digit-phone-input";
 import { arrangeCandidateFields } from "@/components/records/candidate-sections";
+import { CandidateCompanyReplacementFields } from "@/components/records/candidate-company-replacement-fields";
 import { arrangeEmployeeCreateFields } from "@/components/records/employee-sections";
 import { EmployerForm } from "@/components/records/employer-form";
 import { FileDropzone } from "@/components/records/file-dropzone";
@@ -18,6 +20,7 @@ import { RoleSelect } from "@/components/records/role-select";
 import { UserAccountForm } from "@/components/records/user-account-form";
 import { acceptedIdempotencyKey } from "@/lib/payment-idempotency";
 import { readBreadFormTarget, submitBreadForm, type FormField } from "@/server/bread-form";
+import { saveTicketInvoiceForm } from "@/server/ticket-invoice-form";
 import { requestIp, requireUser } from "@/server/current-user";
 import { redirect, unstable_rethrow } from "next/navigation";
 
@@ -65,22 +68,45 @@ function FormSections({
   }>;
 }) {
   return sections.map((section, sectionIndex) => {
+    const isCandidateForm = slug === "candidates" || slug === "candidate";
+    const companyStatusItem = isCandidateForm
+      ? section.items.find((item) => item.field.name === "company_status")
+      : undefined;
+    const replacedByItem = isCandidateForm
+      ? section.items.find((item) => item.field.name === "replaced_by_candidate_id")
+      : undefined;
+    const pairControlled = Boolean(companyStatusItem && replacedByItem);
+
     return (
       <section key={`${section.key}-${sectionIndex}`} className="record-section" data-accent={premium ? section.key : undefined}>
         {premium ? <CreateSectionHeading sectionKey={section.key} title={section.title} /> : <h2 className="record-section-title">{section.title}</h2>}
         <p className="record-section-copy">{section.description}</p>
         <div className="record-grid">
-          {section.items.map(({ field, index }) => (
-            <RecordField
-              key={`${field.name}-${index}`}
-              slug={slug}
-              field={field}
-              isEdit={isEdit}
-              fileInGrid={section.documents}
-              premiumFile={premium}
-              employeeCreate={employeeCreate}
-            />
-          ))}
+          {section.items.map(({ field, index }) => {
+            if (pairControlled && field.name === "company_status" && companyStatusItem && replacedByItem) {
+              return (
+                <CandidateCompanyReplacementFields
+                  key={`company-replacement-${index}`}
+                  companyStatusField={companyStatusItem.field}
+                  replacedByField={replacedByItem.field}
+                />
+              );
+            }
+            if (pairControlled && field.name === "replaced_by_candidate_id") {
+              return null;
+            }
+            return (
+              <RecordField
+                key={`${field.name}-${index}`}
+                slug={slug}
+                field={field}
+                isEdit={isEdit}
+                fileInGrid={section.documents}
+                premiumFile={premium}
+                employeeCreate={employeeCreate}
+              />
+            );
+          })}
         </div>
       </section>
     );
@@ -286,6 +312,7 @@ export function BreadForm({
   embedded = false,
   modal = false,
   error,
+  extraSection,
 }: {
   slug: string;
   id?: number;
@@ -297,6 +324,7 @@ export function BreadForm({
   embedded?: boolean;
   modal?: boolean;
   error?: string;
+  extraSection?: ReactNode;
 }) {
   if (slug === "employers" || slug === "employer") {
     return (
@@ -345,29 +373,29 @@ export function BreadForm({
   const panelClass = creatingEmployee ? "create-form employee-create" : creatingPremium ? "create-form" : undefined;
   const employeeFields: FormField[] = creatingEmployee
     ? [
-        ...fields,
-        { name: "username", label: "Username", input: "text", required: false, multiple: false, options: [], value: "", placeholder: "employee@company.com", hint: "Used to sign in on the login page." },
+      ...fields,
+      { name: "username", label: "Username", input: "text", required: false, multiple: false, options: [], value: "", placeholder: "employee@company.com", hint: "Used to sign in on the login page." },
+      { name: "password", label: "Password", input: "password", required: false, multiple: false, options: [], value: "" },
+      { name: "password_confirmation", label: "Re-Password", input: "password", required: false, multiple: false, options: [], value: "" },
+    ]
+    : creatingAgent
+      ? [
+        ...fields.map((field) =>
+          AGENT_REQUIRED_FIELDS.has(field.name)
+            ? { ...field, required: true, placeholder: field.name === "code" ? (field.placeholder ?? "#######") : field.placeholder }
+            : field,
+        ),
+        { name: "username", label: "Username", input: "text", required: false, multiple: false, options: [], value: "", placeholder: "agent@company.com", hint: "Used to sign in on the login page." },
         { name: "password", label: "Password", input: "password", required: false, multiple: false, options: [], value: "" },
         { name: "password_confirmation", label: "Re-Password", input: "password", required: false, multiple: false, options: [], value: "" },
       ]
-    : creatingAgent
-      ? [
-          ...fields.map((field) =>
-            AGENT_REQUIRED_FIELDS.has(field.name)
-              ? { ...field, required: true, placeholder: field.name === "code" ? (field.placeholder ?? "#######") : field.placeholder }
-              : field,
-          ),
-          { name: "username", label: "Username", input: "text", required: false, multiple: false, options: [], value: "", placeholder: "agent@company.com", hint: "Used to sign in on the login page." },
+      : creatingTeacher
+        ? [
+          ...fields.map((field) => (field.name === "status" && !field.value ? { ...field, value: "A" } : field)),
+          { name: "username", label: "Username", input: "text", required: false, multiple: false, options: [], value: "", placeholder: "teacher@company.com", hint: "Used to sign in on the login page." },
           { name: "password", label: "Password", input: "password", required: false, multiple: false, options: [], value: "" },
           { name: "password_confirmation", label: "Re-Password", input: "password", required: false, multiple: false, options: [], value: "" },
         ]
-      : creatingTeacher
-        ? [
-            ...fields.map((field) => (field.name === "status" && !field.value ? { ...field, value: "A" } : field)),
-            { name: "username", label: "Username", input: "text", required: false, multiple: false, options: [], value: "", placeholder: "teacher@company.com", hint: "Used to sign in on the login page." },
-            { name: "password", label: "Password", input: "password", required: false, multiple: false, options: [], value: "" },
-            { name: "password_confirmation", label: "Re-Password", input: "password", required: false, multiple: false, options: [], value: "" },
-          ]
         : fields;
   const employeeArrangement = creatingEmployee ? arrangeEmployeeCreateFields(employeeFields) : null;
   const candidateArrangement = creatingCandidate ? arrangeCandidateFields(fields) : null;
@@ -377,30 +405,30 @@ export function BreadForm({
   const hidden = (employeeArrangement ?? candidateArrangement ?? paymentArrangement ?? teacherArrangement ?? genericArrangement)!.hidden;
   const sections = employeeArrangement
     ? employeeArrangement.sections.map((section) => ({
+      key: section.key,
+      title: section.title,
+      description: section.description,
+      documents: section.items.some((item) => item.field.input === "file"),
+      items: section.items,
+    }))
+    : candidateArrangement
+      ? candidateArrangement.sections.map((section) => ({
         key: section.key,
         title: section.title,
         description: section.description,
-        documents: section.items.some((item) => item.field.input === "file"),
+        documents: section.key === "documents",
         items: section.items,
       }))
-    : candidateArrangement
-      ? candidateArrangement.sections.map((section) => ({
-          key: section.key,
-          title: section.title,
-          description: section.description,
-          documents: section.key === "documents",
-          items: section.items,
-        }))
       : paymentArrangement
         ? paymentArrangement.sections
         : teacherArrangement
           ? teacherArrangement.sections
           : genericArrangement!.sections.map((section) => ({
-          key: section.key,
-          documents: false,
-          items: section.items,
-          ...recordSectionCopy(section.key),
-        }));
+            key: section.key,
+            documents: false,
+            items: section.items,
+            ...recordSectionCopy(section.key),
+          }));
   const hiddenInputs = (
     <>
       <input type="hidden" name="slug" value={slug} />
@@ -438,6 +466,7 @@ export function BreadForm({
         hiddenInputs={hiddenInputs}
       >
         <FormSections slug={slug} isEdit={isEdit} premium={creatingPremium || candidateForm} employeeCreate={creatingEmployee} sections={sections} />
+        {extraSection}
       </BreadFormShell>
     </>
   );
@@ -459,12 +488,13 @@ export function BreadForm({
         hiddenInputs={hiddenInputs}
       >
         <FormSections slug={slug} isEdit={isEdit} premium={creatingPremium || candidateForm} employeeCreate={creatingEmployee} sections={sections} />
+        {extraSection}
       </BreadFormShell>
     </FormModal>
   );
 }
 
-const TRANSIENT_LIST_PARAMS = ["create", "edit", "error", "stamp", "idempotency_key", "page"] as const;
+const TRANSIENT_LIST_PARAMS = ["create", "edit", "error", "stamp", "idempotency_key", "page", "add_license", "edit_license"] as const;
 
 export function postSaveListHref(slug: string, isEdit: boolean, returnTo: string | null): string {
   const basePath = `/records/${slug}`;
@@ -472,7 +502,12 @@ export function postSaveListHref(slug: string, isEdit: boolean, returnTo: string
   if (returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//")) {
     try {
       const parsed = new URL(returnTo, "http://mms.local");
-      if (parsed.origin === "http://mms.local" && parsed.pathname === basePath) {
+      if (
+        parsed.origin === "http://mms.local" &&
+        (parsed.pathname === basePath ||
+          (slug === "payments" && /^\/records\/agents\/\d+\/payment$/.test(parsed.pathname)) ||
+          (slug === "licenses" && /^\/records\/companiers(?:\/\d+)?$/.test(parsed.pathname)))
+      ) {
         target = parsed;
       }
     } catch {
@@ -498,6 +533,22 @@ export async function saveBreadFormStateAction(
   } catch (error) {
     unstable_rethrow(error);
     return { error: error instanceof Error ? error.message : "Could not save." };
+  }
+}
+
+export async function saveTicketInvoiceStateAction(
+  _prevState: FormActionState | undefined,
+  formData: FormData,
+): Promise<FormActionState> {
+  "use server";
+  const user = await requireUser();
+  const { id, returnTo } = readBreadFormTarget(formData);
+  try {
+    await saveTicketInvoiceForm(user, formData, await requestIp());
+    redirect(postSaveListHref("ticket-invoices", id != null, returnTo));
+  } catch (error) {
+    unstable_rethrow(error);
+    return { error: error instanceof Error ? error.message : "Could not save ticket invoice." };
   }
 }
 

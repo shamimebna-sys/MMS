@@ -205,6 +205,19 @@ async function breadFields(type: LoadedType, flag: "browse" | "read"): Promise<F
   if (type.table === "medicals" && flag === "browse") {
     return rows.filter((row) => row.field !== "country_id");
   }
+  if (type.table === "licenses" && flag === "browse") {
+    const order = new Map<string, number>([
+      ["license_no", 0],
+      ["status", 1],
+      ["license_start_date", 2],
+      ["license_expire_date", 3],
+      ["license_belongsto_companier_relationship", 4],
+      ["license_file_path", 5],
+    ]);
+    return rows
+      .filter((row) => row.field !== "companier_id")
+      .sort((a, b) => (order.get(a.field) ?? 999) - (order.get(b.field) ?? 999));
+  }
   if (type.table === "manpower_trainings") {
     const order = new Map<string, number>([
       ["training_start_date", 0],
@@ -235,12 +248,22 @@ function paymentStatusLabel(value: string): string {
   return value.trim();
 }
 
+function formatCleanAmount(value: string): string {
+  if (!/^-?\d+\.\d+$/.test(value)) return value;
+  return value.replace(/\.?0+$/, "");
+}
+
 function formatCell(label: string, value: unknown, table?: string): string {
   const text = value == null ? "" : String(value).trim();
   if (label === "Status" || label.endsWith(" Status")) {
-    return table === "payments" ? paymentStatusLabel(text) : statusLabel(text);
+    return table === "payments" || table === "ticket_invoices" ? paymentStatusLabel(text) : statusLabel(text);
   }
-  if (label.toLowerCase() === "balance" && (!text || text === "—")) return "0";
+  if (table === "ticket_invoices" && label.toLowerCase() === "total") return formatCleanAmount(text);
+  if (label.toLowerCase() === "balance") {
+    if (!text || text === "—") return "0";
+    const cleaned = formatCleanAmount(text);
+    return cleaned === "-0" ? "0" : cleaned;
+  }
   return text;
 }
 
@@ -261,6 +284,8 @@ export async function listBread(
   candidateId: number | null,
   pageSize = BREAD_PAGE_SIZE,
   examId: number | null = null,
+  agentId: number | null = null,
+  companierId: number | null = null,
 ): Promise<BreadList | null> {
   const size = pageSize === 25 || pageSize === 50 || pageSize === 100 ? pageSize : BREAD_PAGE_SIZE;
   if (slug === "media") return listMedia(user, page, size);
@@ -286,6 +311,14 @@ export async function listBread(
     params.push(examId);
     clauses.push(`t.exam_id = $${params.length}`);
   }
+  if (agentId != null && own.has("agent_id")) {
+    params.push(agentId);
+    clauses.push(`t.agent_id = $${params.length}`);
+  }
+  if (companierId != null && own.has("companier_id")) {
+    params.push(companierId);
+    clauses.push(`t.companier_id = $${params.length}`);
+  }
   const term = query.trim();
   if (term) {
     const parts = built.selects.flatMap((piece) => {
@@ -300,12 +333,13 @@ export async function listBread(
   const count = await pool.query(`SELECT COUNT(*)::int AS count FROM ${quoteIdent(type.table)} t WHERE ${where}`, params);
   const listParams = params.slice();
   listParams.push(size, (safePage - 1) * size);
+  const orderSql = type.table === "agents" ? "t.id DESC" : latestSavedOrderSql("t", own);
   const listed = await pool.query(
     `SELECT t.id, ${built.selects.map((piece) => `${piece.sql} AS ${piece.key}`).join(", ")}
      FROM ${quoteIdent(type.table)} t
      ${built.joins.join("\n")}
      WHERE ${where}
-     ORDER BY ${latestSavedOrderSql("t", own)}
+     ORDER BY ${orderSql}
      LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`,
     listParams,
   );

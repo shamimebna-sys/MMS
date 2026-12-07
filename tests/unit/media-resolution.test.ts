@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isSafeMediaPath } from "@/lib/auth/public-candidate";
-import { isImagePath, legacyStorageUrl, mediaUrl, normalizeMediaPath, storedFiles } from "@/lib/media";
+import { isImagePath, isLikelyMediaPath, legacyStorageUrl, mediaUrl, normalizeMediaPath, storedFiles } from "@/lib/media";
 
 describe("shared media path normalization and URL resolution", () => {
   it("normalizes Voyager slashes, storage/public prefixes, and full legacy URLs", () => {
@@ -41,5 +41,27 @@ describe("shared media path normalization and URL resolution", () => {
     );
     expect(isSafeMediaPath("candidates/Feb2025/My Photo (1).jpg")).toBe(true);
     expect(isSafeMediaPath("../secret.pdf")).toBe(false);
+  });
+
+  it("never treats plain names, emails, numbers, or arbitrary text as media paths", () => {
+    for (const nonFile of [
+      "Md. Shamim Ebna Hasan",
+      "company@user.com",
+      "235.00",
+      "01711606564",
+      "UTTRA DHAKA",
+      "Active",
+      "2026-12-06",
+      "House-326, Road-18",
+      ".hidden",
+      "../etc/passwd.txt",
+    ]) {
+      expect(isLikelyMediaPath(nonFile)).toBe(false);
+      expect(storedFiles(nonFile)).toEqual([]);
+      expect(mediaUrl(nonFile)).toBe("");
+    }
+    expect(isLikelyMediaPath("candidates/June2025/photo.JPG")).toBe(true);
+    expect(isLikelyMediaPath("medicals/April2025/report.pdf")).toBe(true);
+    expect(isLikelyMediaPath("/api/files/0123456789abcdef0123456789abcdef")).toBe(true);
   });
 });

@@ -1,5 +1,7 @@
 import {
   Download,
+  ExternalLink,
+  FileText,
   GraduationCap,
   Handshake,
   IdCard,
@@ -314,22 +316,25 @@ export default async function DashboardPage() {
                       <td className="text-[13px] text-[#26364A]">{row.topic || "—"}</td>
                       <td className="text-[13px] text-[#26364A]">{row.date || "—"}</td>
                       <td>
-                        {row.file && isImagePath(row.file) ? (
-                          <a href={mediaUrl(row.file)} target="_blank" rel="noreferrer">
+                        {row.file && mediaUrl(row.file) && isImagePath(row.file) ? (
+                          <a href={mediaUrl(row.file)} target="_blank" rel="noreferrer" title="View attachment" className="inline-block cursor-pointer">
                             <img
                               src={mediaUrl(row.file)}
-                              alt=""
-                              className="h-12 w-12 rounded-lg object-cover"
+                              alt="Attachment"
+                              className="h-12 w-12 rounded-lg object-cover transition-opacity hover:opacity-90"
                             />
                           </a>
-                        ) : row.file ? (
+                        ) : row.file && mediaUrl(row.file) ? (
                           <a
                             href={mediaUrl(row.file)}
-                            className="text-[13px] font-medium text-[#398FD5] hover:underline"
+                            className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium text-blue-600 transition-colors hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300"
                             target="_blank"
                             rel="noreferrer"
+                            title="View attachment"
                           >
-                            View
+                            <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                            <span>View</span>
+                            <ExternalLink className="h-3 w-3 shrink-0 opacity-75" aria-hidden />
                           </a>
                         ) : (
                           <span className="text-[13px] text-[#8291A5]">—</span>

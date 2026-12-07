@@ -44,7 +44,7 @@ function closeHref(slug: string, query: Record<string, string | undefined>): str
 
 function formOverlay(
   slug: string,
-  query: { create?: string; edit?: string; error?: string; invoice?: string; ticket_invoice?: string; candidate?: string; idempotency_key?: string },
+  query: { create?: string; edit?: string; error?: string; invoice?: string; ticket_invoice?: string; candidate?: string; company?: string; idempotency_key?: string },
   href: string,
 ) {
   if (query.create === "1") {
@@ -55,6 +55,7 @@ function formOverlay(
         invoice={query.invoice}
         ticketInvoice={query.ticket_invoice}
         candidate={query.candidate}
+        companier={query.company}
         idempotencyKey={query.idempotency_key}
         error={query.error}
         closeHref={href}
@@ -72,7 +73,7 @@ export default async function ResourceListPage({
   searchParams,
 }: {
   params: Promise<{ resource: string }>;
-  searchParams: Promise<{ q?: string; page?: string; size?: string; field?: string; group?: string; agent?: string; agency?: string; company?: string; position?: string; candidate?: string; exam?: string; create?: string; edit?: string; error?: string; saved?: string; invoice?: string; ticket_invoice?: string; idempotency_key?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; size?: string; field?: string; group?: string; agent?: string; agency?: string; company?: string; position?: string; candidate?: string; exam?: string; create?: string; edit?: string; error?: string; saved?: string; invoice?: string; ticket_invoice?: string; idempotency_key?: string; add_license?: string; edit_license?: string }>;
 }) {
   const { resource: slug } = await params;
   const query = await searchParams;
@@ -125,10 +126,22 @@ export default async function ResourceListPage({
   }
   const candidate = /^\d+$/.test(query.candidate ?? "") ? query.candidate ?? "" : "";
   const exam = /^\d+$/.test(query.exam ?? "") ? query.exam ?? "" : "";
+  const agent = /^\d+$/.test(query.agent ?? "") ? query.agent ?? "" : "";
+  const company = /^\d+$/.test(query.company ?? "") ? query.company ?? "" : "";
   let bread: Awaited<ReturnType<typeof listBread>> = null;
   let denied = false;
   try {
-    bread = await listBread(user, slug, query.q ?? "", Number(query.page ?? "1"), candidate ? Number(candidate) : null, breadPageSize(query.size), exam ? Number(exam) : null);
+    bread = await listBread(
+      user,
+      slug,
+      query.q ?? "",
+      Number(query.page ?? "1"),
+      candidate ? Number(candidate) : null,
+      breadPageSize(query.size),
+      exam ? Number(exam) : null,
+      agent ? Number(agent) : null,
+      company ? Number(company) : null,
+    );
   } catch (error) {
     if (!(error instanceof Error) || !error.message.includes("access")) throw error;
     denied = true;
@@ -176,10 +189,11 @@ export default async function ResourceListPage({
         q={query.q ?? ""}
         candidate={candidate}
         exam={exam}
+        agent={agent}
         canCreate={bread.table !== "media" && bread.table !== "settings" && canMutateTable(user, bread.table, "add")}
         canEdit={bread.table === "settings" ? hasGrant(user, "edit_settings") : canMutateTable(user, bread.table, "edit")}
-        canDelete={bread.table === "settings" ? false : canMutateTable(user, bread.table, "delete")}
-        canView={(bread.table !== "settings" || hasGrant(user, "read_settings")) && (bread.table !== "arcs" || canOperateArc(user, "read")) && (bread.table !== "invoice_money_receipts" || canOperateMoneyReceipt(user, "read")) && (bread.table !== "sub_agent_payment_requests" || canOperateSubAgentPaymentRequest(user, "read")) && (bread.table !== "class_schedules" || canOperateClassSchedule(user, "read")) && (bread.table !== "euro_to_bdt_rates" || canOperateEuroToBdtRate(user, "read")) && (bread.table !== "currencies" || canOperateCurrency(user, "read")) && (bread.table !== "ticket_invoice_money_receipts" || canOperateTicketInvoiceMoneyReceipt(user, "read"))}
+        canDelete={bread.table === "settings" || bread.table === "ticket_invoices" ? false : canMutateTable(user, bread.table, "delete")}
+        canView={bread.table !== "ticket_invoices" && (bread.table !== "settings" || hasGrant(user, "read_settings")) && (bread.table !== "arcs" || canOperateArc(user, "read")) && (bread.table !== "invoice_money_receipts" || canOperateMoneyReceipt(user, "read")) && (bread.table !== "sub_agent_payment_requests" || canOperateSubAgentPaymentRequest(user, "read")) && (bread.table !== "class_schedules" || canOperateClassSchedule(user, "read")) && (bread.table !== "euro_to_bdt_rates" || canOperateEuroToBdtRate(user, "read")) && (bread.table !== "currencies" || canOperateCurrency(user, "read")) && (bread.table !== "ticket_invoice_money_receipts" || canOperateTicketInvoiceMoneyReceipt(user, "read"))}
         linkRows={bread.table !== "media" && (bread.table !== "settings" || hasGrant(user, "read_settings") || hasGrant(user, "edit_settings"))}
         embedded={Boolean(file && step)}
         saved={query.saved}
@@ -187,34 +201,82 @@ export default async function ResourceListPage({
           if (bread.table === "teachers") {
             return [{ href: `/records/teachers/${id}/schedule`, label: "Schedule" }];
           }
+          if (bread.table === "agents" && (canBrowseTable(user, "payments") || canMutateTable(user, "payments", "add"))) {
+            return [{ href: `/records/agents/${id}/payment`, label: "Payment", tone: "warning", icon: "payment" }];
+          }
+          if (bread.table === "companiers" && canMutateTable(user, "licenses", "add")) {
+            const params = new URLSearchParams();
+            for (const key of LIST_QUERY) {
+              if (key === "company") continue;
+              const value = query[key];
+              if (!value) continue;
+              if (key === "page" && value === "1") continue;
+              if (key === "size" && value === "10") continue;
+              params.set(key, value);
+            }
+            params.set("company", String(id));
+            params.set("add_license", "1");
+            return [
+              {
+                href: `/records/${slug}?${params.toString()}`,
+                label: "Add License",
+                tone: "warning",
+                icon: "add-license",
+                scroll: false,
+              },
+            ];
+          }
           if (bread.slug === "exams" && canBrowseTable(user, "exam_results")) {
             return [{ href: `/records/exam-results?exam=${id}`, label: "Result" }];
           }
           if (bread.table === "ticket_invoices") {
             const receiptId = ticketReceiptByInvoice.get(id);
             return [
+              { href: `/print/ticket-invoices/${id}`, label: "Export Invoice", tone: "view", icon: "export-invoice", newTab: true },
               receiptId
-                ? { href: `/records/ticket-invoice-money-receipts/${receiptId}`, label: "Receipt" }
-                : { href: `/records/ticket-invoice-money-receipts?create=1&ticket_invoice=${id}`, label: "Add Receipt" },
+                ? { href: `/print/ticket-invoice-money-receipts/${receiptId}`, label: "Export Receipt", tone: "warning", icon: "export-receipt", newTab: true }
+                : { href: `/records/ticket-invoice-money-receipts?create=1&ticket_invoice=${id}`, label: "Add Receipt", tone: "warning", icon: "add-receipt" },
             ];
           }
           if (bread.table !== "invoices") return [];
           const receiptId = receiptByInvoice.get(id);
           return [
-            { href: `/api/exports/pdf?resource=invoices&id=${id}`, label: "Export Invoice" },
+            { href: `/api/exports/pdf?resource=invoices&id=${id}`, label: "Export Invoice", newTab: true },
             receiptId
-              ? { href: `/records/invoice-money-receipts/${receiptId}`, label: "Export Receipt" }
+              ? { href: `/records/invoice-money-receipts/${receiptId}`, label: "Export Receipt", newTab: true }
               : { href: `/records/invoice-money-receipts?create=1&invoice=${id}`, label: "Add Receipt" },
           ];
         }}
       />
     );
-    const overlay = formOverlay(bread.slug, query, closeHref(slug, query));
+    const selectedCompanyId =
+      bread.table === "companiers" && /^\d+$/.test(query.company ?? "") ? Number(query.company) : null;
+    const baseCloseHref = closeHref(slug, { ...query, company: undefined });
+    const licenseOverlay =
+      selectedCompanyId != null && query.add_license === "1" ? (
+        <RecordComposer
+          slug="licenses"
+          mode="add"
+          companier={String(selectedCompanyId)}
+          error={query.error}
+          closeHref={baseCloseHref}
+        />
+      ) : selectedCompanyId != null && query.edit_license && /^\d+$/.test(query.edit_license) ? (
+        <RecordComposer
+          slug="licenses"
+          mode="edit"
+          id={Number(query.edit_license)}
+          error={query.error}
+          closeHref={baseCloseHref}
+        />
+      ) : null;
+    const overlay = licenseOverlay ?? formOverlay(bread.slug, query, closeHref(slug, query));
     if (file && step) {
       return (
         <div className="record-canvas">
-          <CandidateFile file={file} step={step} />
-          {table}
+          <CandidateFile file={file} step={step}>
+            {table}
+          </CandidateFile>
           {overlay}
         </div>
       );
@@ -247,112 +309,112 @@ export default async function ResourceListPage({
 
   return (
     <>
-    <ListingShell
-      title={resource.title}
-      description={listingDescription(resource.slug, resource.title)}
-      count={`Page ${page}. ${matchLabel} ${PAGE_SIZE} rows per page.`}
-      notice={fallbackNotice ? <p className="record-success" role="status">{fallbackNotice}</p> : null}
-      action={
-        <>
-          <Link href={`/api/exports/excel?resource=${resource.slug}&q=${encodeURIComponent(q)}`} className="listing-btn">
-            Excel
-          </Link>
-          {hasFullAccess(user) ? (
-            <form action={queueExportAction}>
-              <input type="hidden" name="resource" value={resource.slug} />
-              <button type="submit" className="listing-btn">
-                Queue export
-              </button>
-            </form>
-          ) : null}
-          {canMutateTable(user, resource.table, "add") ? (
-            <Link
-              href={`/records/${resource.slug}?${new URLSearchParams({ ...(q ? { q } : {}), ...(page > 1 ? { page: String(page) } : {}), create: "1" }).toString()}`}
-              scroll={false}
-              className="listing-cta"
-            >
-              <Plus className="h-4 w-4" />
-              {addLabel(resource.title)}
+      <ListingShell
+        title={resource.title}
+        description={listingDescription(resource.slug, resource.title)}
+        count={`Page ${page}. ${matchLabel} ${PAGE_SIZE} rows per page.`}
+        notice={fallbackNotice ? <p className="record-success" role="status">{fallbackNotice}</p> : null}
+        action={
+          <>
+            <Link href={`/api/exports/excel?resource=${resource.slug}&q=${encodeURIComponent(q)}`} className="listing-btn">
+              Excel
             </Link>
-          ) : null}
-        </>
-      }
-      toolbar={
-        <form className="listing-toolbar" action={`/records/${resource.slug}`}>
-          <label className="listing-search">
-            <span className="sr-only">Search {resource.title}</span>
-            <Search className="listing-search-icon" />
-            <input name="q" defaultValue={q} placeholder={`Search ${resource.title.toLowerCase()}…`} className="listing-field" />
-          </label>
-          <button type="submit" className="listing-btn">
-            Search
-          </button>
-          {q ? (
-            <Link href={`/records/${resource.slug}`} className="listing-clear">
-              Clear all
-            </Link>
-          ) : null}
-        </form>
-      }
-      footer={
-        <ListingPager
-          page={page}
-          previousHref={page > 1 ? `/records/${resource.slug}?page=${page - 1}${search}` : null}
-          nextHref={result.hasMore ? `/records/${resource.slug}?page=${page + 1}${search}` : null}
-        />
-      }
-    >
-      <table className="listing-table">
-        <thead>
-          <tr>
-            {resource.columns.map((column) => (
-              <th key={column}>{columnHeading(column)}</th>
-            ))}
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {result.rows.length === 0 ? (
+            {hasFullAccess(user) ? (
+              <form action={queueExportAction}>
+                <input type="hidden" name="resource" value={resource.slug} />
+                <button type="submit" className="listing-btn">
+                  Queue export
+                </button>
+              </form>
+            ) : null}
+            {canMutateTable(user, resource.table, "add") ? (
+              <Link
+                href={`/records/${resource.slug}?${new URLSearchParams({ ...(q ? { q } : {}), ...(page > 1 ? { page: String(page) } : {}), create: "1" }).toString()}`}
+                scroll={false}
+                className="listing-cta"
+              >
+                <Plus className="h-4 w-4" />
+                {addLabel(resource.title)}
+              </Link>
+            ) : null}
+          </>
+        }
+        toolbar={
+          <form className="listing-toolbar" action={`/records/${resource.slug}`}>
+            <label className="listing-search">
+              <span className="sr-only">Search {resource.title}</span>
+              <Search className="listing-search-icon" />
+              <input name="q" defaultValue={q} placeholder={`Search ${resource.title.toLowerCase()}…`} className="listing-field" />
+            </label>
+            <button type="submit" className="listing-btn">
+              Search
+            </button>
+            {q ? (
+              <Link href={`/records/${resource.slug}`} className="listing-clear">
+                Clear all
+              </Link>
+            ) : null}
+          </form>
+        }
+        footer={
+          <ListingPager
+            page={page}
+            previousHref={page > 1 ? `/records/${resource.slug}?page=${page - 1}${search}` : null}
+            nextHref={result.hasMore ? `/records/${resource.slug}?page=${page + 1}${search}` : null}
+          />
+        }
+      >
+        <table className="listing-table">
+          <thead>
             <tr>
-              <td className="listing-empty-cell" colSpan={resource.columns.length + 1}>
-                No rows in your scope.
-              </td>
+              {resource.columns.map((column) => (
+                <th key={column}>{columnHeading(column)}</th>
+              ))}
+              <th>Actions</th>
             </tr>
-          ) : null}
-          {result.rows.map((row) => (
-            <tr key={String(row.id)}>
-              {resource.columns.map((column) => {
-                const text = displayValue(row[column]);
-                return (
-                  <td key={column}>
-                    {column === "id" && (resource.table !== "arcs" || canOperateArc(user, "read")) && (resource.table !== "invoice_money_receipts" || canOperateMoneyReceipt(user, "read")) && (resource.table !== "sub_agent_payment_requests" || canOperateSubAgentPaymentRequest(user, "read")) && (resource.table !== "ticket_invoice_money_receipts" || canOperateTicketInvoiceMoneyReceipt(user, "read")) ? (
-                      <Link href={`/records/${resource.slug}/${String(row.id)}`} className="listing-id">
-                        {text}
-                      </Link>
-                    ) : isStatusColumn(column) ? (
-                      <StatusPill value={text} />
-                    ) : (
-                      text
-                    )}
-                  </td>
-                );
-              })}
-              <td className="listing-actions-cell">
-                <RowActions
-                  slug={resource.slug}
-                  id={Number(row.id)}
-                  canEdit={canMutateTable(user, resource.table, "edit")}
-                  canDelete={canMutateTable(user, resource.table, "delete")}
-                  canView={(resource.table !== "arcs" || canOperateArc(user, "read")) && (resource.table !== "invoice_money_receipts" || canOperateMoneyReceipt(user, "read")) && (resource.table !== "sub_agent_payment_requests" || canOperateSubAgentPaymentRequest(user, "read")) && (resource.table !== "class_schedules" || canOperateClassSchedule(user, "read")) && (resource.table !== "euro_to_bdt_rates" || canOperateEuroToBdtRate(user, "read")) && (resource.table !== "currencies" || canOperateCurrency(user, "read")) && (resource.table !== "ticket_invoice_money_receipts" || canOperateTicketInvoiceMoneyReceipt(user, "read"))}
-                  appearance="icons"
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </ListingShell>
-    {formOverlay(resource.slug, query, closeHref(slug, query))}
-  </>
+          </thead>
+          <tbody>
+            {result.rows.length === 0 ? (
+              <tr>
+                <td className="listing-empty-cell" colSpan={resource.columns.length + 1}>
+                  No rows in your scope.
+                </td>
+              </tr>
+            ) : null}
+            {result.rows.map((row) => (
+              <tr key={String(row.id)}>
+                {resource.columns.map((column) => {
+                  const text = displayValue(row[column]);
+                  return (
+                    <td key={column}>
+                      {column === "id" && (resource.table !== "arcs" || canOperateArc(user, "read")) && (resource.table !== "invoice_money_receipts" || canOperateMoneyReceipt(user, "read")) && (resource.table !== "sub_agent_payment_requests" || canOperateSubAgentPaymentRequest(user, "read")) && (resource.table !== "ticket_invoice_money_receipts" || canOperateTicketInvoiceMoneyReceipt(user, "read")) ? (
+                        <Link href={`/records/${resource.slug}/${String(row.id)}`} className="listing-id">
+                          {text}
+                        </Link>
+                      ) : isStatusColumn(column) ? (
+                        <StatusPill value={text} />
+                      ) : (
+                        text
+                      )}
+                    </td>
+                  );
+                })}
+                <td className="listing-actions-cell">
+                  <RowActions
+                    slug={resource.slug}
+                    id={Number(row.id)}
+                    canEdit={canMutateTable(user, resource.table, "edit")}
+                    canDelete={canMutateTable(user, resource.table, "delete")}
+                    canView={(resource.table !== "arcs" || canOperateArc(user, "read")) && (resource.table !== "invoice_money_receipts" || canOperateMoneyReceipt(user, "read")) && (resource.table !== "sub_agent_payment_requests" || canOperateSubAgentPaymentRequest(user, "read")) && (resource.table !== "class_schedules" || canOperateClassSchedule(user, "read")) && (resource.table !== "euro_to_bdt_rates" || canOperateEuroToBdtRate(user, "read")) && (resource.table !== "currencies" || canOperateCurrency(user, "read")) && (resource.table !== "ticket_invoice_money_receipts" || canOperateTicketInvoiceMoneyReceipt(user, "read"))}
+                    appearance="icons"
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ListingShell>
+      {formOverlay(resource.slug, query, closeHref(slug, query))}
+    </>
   );
 }

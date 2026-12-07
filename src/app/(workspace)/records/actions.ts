@@ -12,6 +12,7 @@ import { deleteBreadRecord } from "@/server/bread-form";
 import { readPaymentFacts, syncPaymentChange, withPgTransaction } from "@/server/payment-ledger";
 import { writeAudit } from "@/server/audit";
 import { canMutateTable, hasFullAccess } from "@/lib/auth/permissions";
+import { validateCurrencyExchangeRate } from "@/lib/currency-rate";
 
 export type ActionState = { error?: string };
 
@@ -116,9 +117,18 @@ export async function approvePaymentAction(formData: FormData): Promise<void> {
   const resource = resolveResource("payments");
   if (!resource) return;
 
+  let validationError: string | null = null;
   const approved = await withPgTransaction(async (db) => {
     const before = await readPaymentFacts(db, id, true);
     if (!before || before.status === "A") return false;
+    const rateCheck = validateCurrencyExchangeRate({
+      currencyId: before.currencyId,
+      exchangeRate: before.exchangeRate,
+    });
+    if (!rateCheck.ok) {
+      validationError = rateCheck.error;
+      return false;
+    }
     const params: unknown[] = [id, user.id];
     const visibility = visibilitySql(resource, user, params).replace(/\$(\d+)/g, (_m, n: string) => `$${Number(n)}`);
     const updated = await db.query(
@@ -131,6 +141,9 @@ export async function approvePaymentAction(formData: FormData): Promise<void> {
     return true;
   });
 
+  if (validationError) {
+    redirect(`/records/payments?error=${encodeURIComponent(validationError)}`);
+  }
   if (approved) {
     await writeAudit({ userId: user.id, action: "approve", entityType: "payments", entityId: String(id), ip: await requestIp() });
   }
@@ -182,4 +195,43 @@ export async function saveTeacherScheduleAction(formData: FormData): Promise<voi
     ip: await requestIp(),
   });
   redirect(`/records/teachers/${teacherId}/schedule?saved=1`);
+}
+
+export async function quickAddPositionAction(
+  rawTitle: string,
+): Promise<{ option?: { id: string; title: string }; error?: string }> {
+  const user = await requireUser();
+  if (!canMutateTable(user, "positions", "add") && !canMutateTable(user, "licenses", "add") && !canMutateTable(user, "licenses", "edit")) {
+    return { error: "You do not have permission to add positions." };
+  }
+  const title = rawTitle.trim();
+  if (!title) return { error: "Enter a position title." };
+  if (title.length > 255) return { error: "Position title is too long." };
+
+  const existing = await prisma.position.findFirst({
+    where: { title: { equals: title, mode: "insensitive" } },
+    select: { id: true, title: true },
+  });
+  if (existing) {
+    return { option: { id: String(existing.id), title: existing.title } };
+  }
+
+  const created = await prisma.position.create({
+    data: {
+      title,
+      status: "A",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+    select: { id: true, title: true },
+  });
+  await writeAudit({
+    userId: user.id,
+    action: "create",
+    entityType: "positions",
+    entityId: String(created.id),
+    metadata: { title: created.title, source: "inline_license_editor" },
+    ip: await requestIp(),
+  });
+  return { option: { id: String(created.id), title: created.title } };
 }

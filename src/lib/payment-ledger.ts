@@ -102,7 +102,7 @@ export function paymentEffect(facts: PaymentFacts): string {
 export function euroAmount(amount: string | null, currencyId: number | null, exchangeRate: string | null): string {
   const base = amount == null || amount.trim() === "" ? "0" : amount.trim();
   const rate = exchangeRate == null || exchangeRate.trim() === "" ? "1" : exchangeRate.trim();
-  if (currencyId === 1 && decimalGreaterThan(rate, "1")) return divideRounded(base, rate);
+  if (currencyId === 1 && decimalGreaterThan(rate, "0")) return divideRounded(base, rate);
   return roundDecimal(base, 8);
 }
 
@@ -192,5 +192,5 @@ function positiveId(value: number | null): number | null {
 }
 
 function divideRounded(amount: string, rate: string): string {
-  return divideDecimal(amount, rate, 8);
+  return divideDecimal(amount, rate, 2);
 }

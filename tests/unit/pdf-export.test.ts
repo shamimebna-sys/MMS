@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatPdfLabel, formatPdfValue, pdfBuffer } from "@/server/exports";
+import { formatPdfLabel, formatPdfValue, pdfBuffer, receiptVoucherPdfBuffer, ticketInvoicePdfBuffer } from "@/server/exports";
 
 describe("PDF export formatting and generation", () => {
   it("formats field labels and cleans empty or raw bracket values", () => {
@@ -46,5 +46,77 @@ describe("PDF export formatting and generation", () => {
 
     expect(buffer.subarray(0, 5).toString("ascii")).toBe("%PDF-");
     expect(buffer.length).toBeGreaterThan(1500);
+  });
+
+  it("generates a dedicated Ticket Invoice PDF matching the invoice layout", async () => {
+    const buffer = await ticketInvoicePdfBuffer({
+      companyName: "E & A AIR INTERNATIONAL",
+      companyAddress: "UTTRA DHAKA",
+      companyMobile: "01711606564",
+      companyEmail: "euromail1992@gmail.com",
+      invoiceNo: "124",
+      invoiceDate: "2026-10-19",
+      customerId: "2004",
+      terms: "",
+      billToName: "E.C ILLUMINATE LTD",
+      billToAddress: "33 SINASI BEI STREET 8016, PAPHOS",
+      billToMobile: "96665383",
+      billToEmail: "ecilluminate@gmail.com",
+      route: "LCA-CAI",
+      airline: "EGYPTAIR",
+      pnr: "",
+      flightDate: "",
+      flightTime: "",
+      currency: "EURO",
+      currencySymbol: "€",
+      lines: [{ sl: 1, description: "ABDELKADER (A37322838)", qty: "1", unitPrice: "235.00", amount: "235.00" }],
+      subtotal: "235.00",
+      taxRate: "0.00",
+      taxAmount: "0.00",
+      total: "235.00",
+      bank1: {
+        accountNo: "2079189150001",
+        accountName: "E AND A AIR INTERNATIONAL",
+        branchName: "NOWAPARA",
+        bankName: "BRAC BANK LTD",
+        swiftNo: "BRAKBDDH",
+        ibanNo: "060411639 (Routing number)",
+      },
+      bank2: {
+        accountNo: "1301000650319",
+        accountName: "E&A AIR INTERNATIONAL",
+        branchName: "KHULNA",
+        bankName: "MUTUAL TRUST BANK PLC",
+        swiftNo: "MTBLBDDHTSM",
+        ibanNo: "",
+      },
+    });
+
+    expect(buffer.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+    expect(buffer.length).toBeGreaterThan(1500);
+  });
+
+  it("generates a 2-page Receipt Voucher PDF matching moneyrecept.pdf", async () => {
+    const buffer = await receiptVoucherPdfBuffer({
+      companyName: "E & A AIR INTERNATIONAL",
+      companyAddress: "UTTRA DHAKA",
+      companyMobile: "01711606564",
+      companyEmail: "euromail1992@gmail.com",
+      invoiceNo: "129",
+      receiptNo: "46",
+      receivedFrom: "V & N EMPLOYMENT AGENCY",
+      amountFormatted: "€500.00",
+      amountWords: "Five Hundred Euro Only",
+      paymentMethod: "Cash",
+      transactionNo: "",
+      receivedFor: "Air Ticket",
+      receiptDate: "Nov 27, 2026",
+      recipient: "",
+    });
+
+    expect(buffer.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+    const pdfText = buffer.toString("latin1");
+    const pageMatches = pdfText.match(/\/Type\s*\/Page\b/g) ?? [];
+    expect(pageMatches.length).toBe(2);
   });
 });

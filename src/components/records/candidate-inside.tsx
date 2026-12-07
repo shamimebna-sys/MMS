@@ -1,22 +1,27 @@
 import { FileValue } from "@/components/media/file-value";
 import { BreadForm } from "@/components/records/bread-form";
 import { CandidateFile } from "@/components/records/candidate-file";
+import { CandidateHistoryPanel } from "@/components/records/candidate-history-panel";
 import { canMutateTable } from "@/lib/auth/permissions";
 import { loadBreadForm } from "@/server/bread-form";
 import { loadCandidateFile, presentCandidateFields } from "@/server/candidate-file";
+import { loadCandidateHistories } from "@/server/candidate-history";
 import { requireUser } from "@/server/current-user";
 
 export async function CandidateInside({ id, stamp, error }: { id: number; stamp: boolean; error?: string }) {
   const user = await requireUser();
   const file = await loadCandidateFile(user, id);
   if (!file) return <p className="text-sm text-muted">You do not have access to this candidate.</p>;
-  const form = await loadBreadForm("candidates", "edit", id, user);
+  const [form, histories] = await Promise.all([
+    loadBreadForm("candidates", "edit", id, user),
+    stamp ? Promise.resolve(null) : loadCandidateHistories(id),
+  ]);
   const fields = presentCandidateFields(form?.fields ?? [], stamp);
   const canEdit = canMutateTable(user, "candidates", "edit");
   return (
     <div className="record-canvas">
-      <CandidateFile file={file} step={stamp ? 2 : 1} />
-      {canEdit && fields.length > 0 ? (
+      <CandidateFile file={file} step={stamp ? 2 : 1}>
+        {canEdit && fields.length > 0 ? (
         <BreadForm
           slug="candidates"
           id={id}
@@ -49,6 +54,8 @@ export async function CandidateInside({ id, stamp, error }: { id: number; stamp:
           </div>
         </section>
       )}
+        {histories ? <CandidateHistoryPanel histories={histories} /> : null}
+      </CandidateFile>
     </div>
   );
 }

@@ -20,9 +20,19 @@ import {
   submissionOwnedBy,
 } from "@/lib/payment-idempotency";
 import { writeAudit } from "@/server/audit";
+import {
+  COMPANY_STATUS_SELECT_OPTIONS,
+  detectClassGroupChange,
+  detectReplacementEvent,
+  normalizeCompanyStatus,
+  normalizeOptionalId,
+  validateCandidateCompanyReplacement,
+} from "@/lib/candidate-company-status";
+import { recordCandidateClassGroupChange, recordCandidateReplacement } from "@/server/candidate-history";
 import { readPaymentFacts, syncPaymentChange, withPgTransaction } from "@/server/payment-ledger";
 import { readStoredFingerprint } from "@/server/payment-idempotency";
 import { newInvoiceNo } from "@/server/wallet";
+import { validateCurrencyExchangeRate } from "@/lib/currency-rate";
 import { applyPaymentBalance, type SqlClient } from "@/lib/payment-ledger";
 import { arcDataType, arcFieldRows, isArcSlug } from "@/lib/arc-records";
 import { isMoneyReceiptSlug, moneyReceiptDataType, moneyReceiptFieldRows } from "@/lib/money-receipts";
@@ -37,7 +47,8 @@ import { classScheduleDataType, classScheduleFieldRows, isClassScheduleSlug } fr
 import { euroToBdtRateDataType, euroToBdtRateFieldRows, isEuroToBdtRateSlug } from "@/lib/euro-to-bdt-rates";
 import { currencyDataType, currencyFieldRows, isCurrencySlug } from "@/lib/currencies";
 import { isSettingsSlug } from "@/lib/settings";
-import { isTicketInvoiceMoneyReceiptSlug, ticketInvoiceMoneyReceiptDataType, ticketInvoiceMoneyReceiptFieldRows } from "@/lib/ticket-invoice-money-receipts";
+import { isTicketInvoiceMoneyReceiptSlug, TICKET_INVOICE_MONEY_RECEIPT_FIELDS, ticketInvoiceMoneyReceiptDataType, ticketInvoiceMoneyReceiptFieldRows } from "@/lib/ticket-invoice-money-receipts";
+import { assertCandidatePositionQuota, normalizeCompanyEntityType, parseLicensePositionsPayload, replaceLicensePositions } from "@/server/license-positions";
 import { quoteIdent, resolveResource, visibilitySql, type ResourceDef, type ScopeMode } from "@/server/resources";
 import { releaseStoredUploads, storeUpload } from "@/server/uploads";
 import { dropDuplicateUserRoleText } from "@/server/user-role-field";
@@ -103,6 +114,138 @@ type RelDetails = {
   options?: Record<string, string> | string[];
   default?: string;
 };
+
+const TICKET_INVOICE_MONEY_RECEIPT_REQUIRED_FIELDS = new Set(
+  TICKET_INVOICE_MONEY_RECEIPT_FIELDS.filter((field) => field.required && field.field !== "id").map((field) => field.field),
+);
+
+function todayIsoDate(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+export async function prefillTicketInvoiceMoneyReceiptFields(
+  fields: FormField[],
+  ticketInvoiceRaw: string | undefined,
+): Promise<void> {
+  if (!ticketInvoiceRaw || !/^\d+$/.test(ticketInvoiceRaw)) return;
+  const ticketInvoiceId = Number(ticketInvoiceRaw);
+  const [nextNoRes, invoiceRes] = await Promise.all([
+    pool.query<{ next_no: string }>(
+      `SELECT (COALESCE(MAX(CASE WHEN btrim(COALESCE(receipt_no, '')) ~ '^[0-9]+$' THEN btrim(receipt_no)::bigint ELSE 0 END), 0) + 1)::text AS next_no
+       FROM ticket_invoice_money_receipts`,
+    ),
+    pool.query<{ received_from: string | null; total: string | number | null }>(
+      `SELECT COALESCE(NULLIF(btrim(t.bill_to_name), ''), c.name, a.name, cand.name, '') AS received_from,
+              t.total
+       FROM ticket_invoices t
+       LEFT JOIN companiers c ON c.id = t.companier_id
+       LEFT JOIN agenciers a ON a.id = t.agencier_id
+       LEFT JOIN candidates cand ON cand.id = t.candidate_id
+       WHERE t.id = $1
+       LIMIT 1`,
+      [ticketInvoiceId],
+    ),
+  ]);
+  const nextNo = (nextNoRes.rows[0]?.next_no ?? "1").trim();
+  const invoice = invoiceRes.rows[0];
+  const rawTotal = invoice?.total != null ? Number(invoice.total) : NaN;
+  const amount = Number.isFinite(rawTotal) ? String(Math.round(rawTotal * 100) / 100) : "";
+  const receivedFrom = (invoice?.received_from ?? "").trim();
+
+  const defaults: Record<string, string> = {
+    receipt_no: nextNo,
+    amount,
+    received_from: receivedFrom,
+    received_for: "Air Ticket",
+    receipt_date: todayIsoDate(),
+    payment_method: "Cash",
+  };
+
+  for (const field of fields) {
+    const fallback = defaults[field.name];
+    if (!fallback) continue;
+    if (field.name === "payment_method") {
+      if (!field.value || field.value.trim().toUpperCase() === "CASH") {
+        field.value = fallback;
+      }
+      continue;
+    }
+    if (!field.value.trim()) {
+      field.value = fallback;
+    }
+  }
+}
+
+export function isPaymentRequestPrefillSlug(slug: string): boolean {
+  return (
+    slug === "payment-requests" ||
+    slug === "payment_requests" ||
+    slug === "sub-agent-payment-requests" ||
+    slug === "sub_agent_payment_requests"
+  );
+}
+
+export async function prefillPaymentRequestFields(
+  fields: FormField[],
+  candidateRaw: string | undefined,
+  viewer?: AccessUser | null,
+): Promise<void> {
+  if (!candidateRaw || !/^\d+$/.test(candidateRaw)) return;
+  const candidateId = Number(candidateRaw);
+  const candidatesResource = resolveResource("candidates");
+  const params: unknown[] = [candidateId];
+  const visibility =
+    candidatesResource && viewer
+      ? ` AND c.id IN (SELECT id FROM candidates WHERE ${visibilitySql(candidatesResource, viewer, params)})`
+      : "";
+  const result = await pool.query<{
+    agent_id: number | null;
+    sub_agent_id: number | null;
+    class_group_id: number | null;
+    fee_amount: string | number | null;
+  }>(
+    `SELECT c.agent_id,
+            c.sub_agent_id,
+            c.class_group_id,
+            cg.fee_amount
+     FROM candidates c
+     LEFT JOIN class_groups cg ON cg.id = c.class_group_id
+     WHERE c.id = $1
+       AND c.deleted_at IS NULL${visibility}
+     LIMIT 1`,
+    params,
+  );
+  const row = result.rows[0];
+  if (!row) return;
+
+  const rawFee = row.fee_amount != null ? Number(row.fee_amount) : NaN;
+  const formattedAmount =
+    Number.isFinite(rawFee) && rawFee > 0 ? String(Math.round(rawFee * 100) / 100) : "";
+
+  const defaults: Record<string, string> = {
+    agent_id: row.agent_id != null ? String(row.agent_id) : "",
+    sub_agent_id: row.sub_agent_id != null ? String(row.sub_agent_id) : "",
+    group_id: row.class_group_id != null ? String(row.class_group_id) : "",
+    amount: formattedAmount,
+  };
+
+  for (const field of fields) {
+    const fallback = defaults[field.name];
+    if (!fallback) continue;
+    if (field.name === "amount") {
+      const existingNum = Number(field.value.trim());
+      if (!field.value.trim() || !Number.isFinite(existingNum) || existingNum <= 0) {
+        field.value = fallback;
+      }
+      continue;
+    }
+    if (!field.value.trim()) {
+      field.value = fallback;
+    }
+  }
+}
 
 function safe(value: string | undefined): string | null {
   if (!value || !IDENT.test(value)) return null;
@@ -396,24 +539,64 @@ export async function loadBreadForm(slug: string, mode: "add" | "edit", id: numb
       name: column,
       label: type.table === "manpower_trainings" && rawColumn === "traininig_end_date" ? "Training End Date" : row.display_name,
       input: type.table === "payments" && column === "invoice_no" ? "text" : input,
-      required: row.required === 1,
+      required:
+        row.required === 1 ||
+        (type.table === "ticket_invoice_money_receipts" && TICKET_INVOICE_MONEY_RECEIPT_REQUIRED_FIELDS.has(column)),
       multiple: false,
       options: input === "select" ? choices(details) : [],
       value,
       readOnly: type.table === "payments" && mode === "add" && column === "invoice_no" ? true : undefined,
     });
   }
-  if (type.table === "candidates" && columns.has("replaced_by_candidate_id") && !fields.some((field) => field.name === "replaced_by_candidate_id")) {
-    const value = (current.replaced_by_candidate_id ?? "").trim();
-    fields.push({
-      name: "replaced_by_candidate_id",
-      label: "Replaced By",
+  if (type.table === "companiers" && columns.has("owner_name") && !fields.some((field) => field.name === "owner_name")) {
+    fields.unshift({
+      name: "owner_name",
+      label: "Company Type",
+      input: "select",
+      required: true,
+      multiple: false,
+      options: [
+        { value: "Company", label: "Company" },
+        { value: "Individual", label: "Individual" },
+      ],
+      value: id == null ? "Company" : normalizeCompanyEntityType(current.owner_name),
+    });
+  }
+  if (type.table === "candidates" && columns.has("company_status")) {
+    const companyStatusField: FormField = {
+      name: "company_status",
+      label: "Company Status",
       input: "select",
       required: false,
       multiple: false,
-      options: await relatedChoices("candidates", "candidate_details_info", value, undefined, new Set(columns.keys())),
-      value,
-    });
+      options: COMPANY_STATUS_SELECT_OPTIONS,
+      value: normalizeCompanyStatus(current.company_status),
+    };
+    const existingIdx = fields.findIndex((field) => field.name === "company_status");
+    if (existingIdx >= 0) fields[existingIdx] = companyStatusField;
+    else fields.push(companyStatusField);
+  }
+  if (type.table === "candidates" && columns.has("replaced_by_candidate_id")) {
+    const existingReplacedIdx = fields.findIndex((field) => field.name === "replaced_by_candidate_id");
+    if (existingReplacedIdx >= 0) {
+      const existing = fields[existingReplacedIdx]!;
+      fields[existingReplacedIdx] = {
+        ...existing,
+        options: id != null ? existing.options.filter((opt) => opt.value !== String(id)) : existing.options,
+      };
+    } else {
+      const value = (current.replaced_by_candidate_id ?? "").trim();
+      const rawOptions = await relatedChoices("candidates", "candidate_details_info", value, undefined, new Set(columns.keys()));
+      fields.push({
+        name: "replaced_by_candidate_id",
+        label: "Replaced By",
+        input: "select",
+        required: false,
+        multiple: false,
+        options: id != null ? rawOptions.filter((opt) => opt.value !== String(id)) : rawOptions,
+        value,
+      });
+    }
   }
   const editable = type.table === "candidates" && mode === "edit" ? fields.filter((field) => !isCredentialField(field)) : fields;
   const shaped =
@@ -684,11 +867,80 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
   if (id == null && columns.has("created_at") && !assignments.some((item) => item.column === "created_at")) {
     assignments.push({ column: "created_at", value: now, relationship: false });
   }
-  for (const column of ["invoice_id", "ticket_invoice_id", "candidate_id", "exam_id"]) {
+  for (const column of ["invoice_id", "ticket_invoice_id", "candidate_id", "exam_id", "agent_id", "companier_id"]) {
     if (!columns.has(column) || assignments.some((item) => item.column === column)) continue;
     const raw = (incoming[column] ?? "").trim();
     if (!/^\d+$/.test(raw)) continue;
     assignments.push({ column, value: Number(raw), relationship: false });
+  }
+  if (type.table === "payments") {
+    const currencyAssignment = assignments.find((item) => item.column === "currency_id");
+    const rateAssignment = assignments.find((item) => item.column === "exchange_rate");
+    const rateCheck = validateCurrencyExchangeRate({
+      currencyId: currencyAssignment?.value != null ? String(currencyAssignment.value) : null,
+      exchangeRate: rateAssignment?.value != null ? String(rateAssignment.value) : incoming.exchange_rate ?? null,
+    });
+    if (!rateCheck.ok) throw new Error(rateCheck.error);
+    if (columns.has("exchange_rate")) {
+      if (rateAssignment) rateAssignment.value = rateCheck.exchangeRate;
+      else assignments.push({ column: "exchange_rate", value: rateCheck.exchangeRate, relationship: false });
+    }
+  }
+  const hasCandidateCompanyStatusInput =
+    type.table === "candidates" &&
+    (assignments.some((item) => item.column === "company_status" || item.column === "replaced_by_candidate_id") ||
+      "company_status" in incoming ||
+      "replaced_by_candidate_id" in incoming);
+  if (hasCandidateCompanyStatusInput) {
+    const statusAssignment = assignments.find((item) => item.column === "company_status");
+    const replacedAssignment = assignments.find((item) => item.column === "replaced_by_candidate_id");
+    const check = validateCandidateCompanyReplacement({
+      candidateId: id,
+      companyStatus: statusAssignment?.value != null ? String(statusAssignment.value) : incoming.company_status ?? null,
+      replacedByCandidateId:
+        replacedAssignment?.value != null ? String(replacedAssignment.value) : incoming.replaced_by_candidate_id ?? null,
+    });
+    if (!check.ok) throw new Error(check.error);
+    if (columns.has("company_status")) {
+      if (statusAssignment) statusAssignment.value = check.companyStatus;
+      else assignments.push({ column: "company_status", value: check.companyStatus, relationship: false });
+    }
+    if (columns.has("replaced_by_candidate_id")) {
+      if (replacedAssignment) replacedAssignment.value = check.replacedByCandidateId;
+      else assignments.push({ column: "replaced_by_candidate_id", value: check.replacedByCandidateId, relationship: false });
+    }
+  }
+  const trackCandidateGroupChange =
+    type.table === "candidates" && id != null && assignments.some((item) => item.column === "class_group_id");
+  const trackCandidateReplacement =
+    type.table === "candidates" &&
+    assignments.some((item) => item.column === "company_status" || item.column === "replaced_by_candidate_id");
+  let previousCandidateState: {
+    class_group_id: number | null;
+    company_status: string | null;
+    replaced_by_candidate_id: number | null;
+    companier_id: number | null;
+    position_id: number | null;
+  } | null = null;
+  if (type.table === "candidates" && id != null && (trackCandidateGroupChange || trackCandidateReplacement)) {
+    try {
+      const prevRes = await pool.query<{
+        class_group_id: number | null;
+        company_status: string | null;
+        replaced_by_candidate_id: number | null;
+        companier_id: number | null;
+        position_id: number | null;
+      }>(
+        `SELECT class_group_id, company_status, replaced_by_candidate_id, companier_id, position_id
+         FROM candidates
+         WHERE id = $1
+         LIMIT 1`,
+        [id],
+      );
+      previousCandidateState = prevRes.rows[0] ?? null;
+    } catch {
+      previousCandidateState = null;
+    }
   }
   const fileHashes = new Map<string, string>();
   for (const field of form.fields) {
@@ -751,6 +1003,19 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
   };
   let recordCommitted = false;
   const passportField = type.table === "candidates" ? assignedPassportField(assignments) : null;
+  const syncLicensePositions = type.table === "licenses" && incoming.license_positions_present === "1";
+  const parsedLicensePositions = syncLicensePositions
+    ? parseLicensePositionsPayload(incoming.license_positions_json)
+    : [];
+  const candidateCompanierId = type.table === "candidates" ? assignedId(assignments, "companier_id") : null;
+  const candidatePositionId = type.table === "candidates" ? assignedId(assignments, "position_id") : null;
+  const candidateStatusValue = type.table === "candidates" ? assignedText(assignments, "status") : null;
+  const candidateNeedsQuotaCheck =
+    type.table === "candidates" &&
+    (candidateCompanierId != null || candidatePositionId != null);
+  const candidateNeedsTx =
+    type.table === "candidates" &&
+    (allocateCandidateCode || Boolean(passportField && (id != null || passportField.passport)) || candidateNeedsQuotaCheck);
   try {
     const saved =
       type.table === "payments"
@@ -764,8 +1029,16 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
           await syncPaymentChange(db, before, savedId);
           return savedId;
         })
-        : allocateCandidateCode || (passportField && (id != null || passportField.passport))
+        : candidateNeedsTx
           ? await withPgTransaction(async (db) => {
+            if (candidateNeedsQuotaCheck) {
+              await assertCandidatePositionQuota(db, {
+                companierId: candidateCompanierId,
+                positionId: candidatePositionId,
+                candidateId: id,
+                status: candidateStatusValue,
+              });
+            }
             if (passportField && (id != null || passportField.passport)) await retainPassportHistory(db, passportField.passport, id);
             if (allocateCandidateCode && candidateAgentId != null) await lockedAgentPrefix(db, candidateAgentId);
             const savedId = await persist(db);
@@ -833,7 +1106,13 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
                       }
                       return announcementId;
                     })
-                    : await persist(poolSql);
+                    : syncLicensePositions
+                      ? await withPgTransaction(async (db) => {
+                        const licenseId = await persist(db);
+                        await replaceLicensePositions(db, licenseId, parsedLicensePositions);
+                        return licenseId;
+                      })
+                      : await persist(poolSql);
     recordCommitted = true;
     if (id == null && panelAddingCandidate && password) await linkCandidateLogin(saved, incoming, user.agentId, user.subAgentId);
     await writeAudit({
@@ -843,6 +1122,56 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
       entityId: String(saved),
       ip,
     });
+    if (type.table === "candidates") {
+      if (trackCandidateGroupChange && previousCandidateState) {
+        const afterGroupId = normalizeOptionalId(assignments.find((item) => item.column === "class_group_id")?.value);
+        if (detectClassGroupChange(previousCandidateState.class_group_id, afterGroupId)) {
+          await recordCandidateClassGroupChange({
+            candidateId: saved,
+            fromClassGroupId: normalizeOptionalId(previousCandidateState.class_group_id),
+            toClassGroupId: afterGroupId,
+            actorId: user.id,
+            actorName: user.name || "User",
+            ip,
+          });
+        }
+      }
+      if (trackCandidateReplacement) {
+        const afterCompanyStatus = assignedText(assignments, "company_status");
+        const afterReplacedById = normalizeOptionalId(
+          assignments.find((item) => item.column === "replaced_by_candidate_id")?.value,
+        );
+        const prevSnapshot = previousCandidateState
+          ? {
+              companyStatus: previousCandidateState.company_status,
+              replacedByCandidateId: previousCandidateState.replaced_by_candidate_id,
+            }
+          : null;
+        if (
+          afterReplacedById != null &&
+          detectReplacementEvent(prevSnapshot, {
+            companyStatus: afterCompanyStatus,
+            replacedByCandidateId: afterReplacedById,
+          })
+        ) {
+          const companierId =
+            assignedId(assignments, "companier_id") ?? normalizeOptionalId(previousCandidateState?.companier_id);
+          const positionId =
+            assignedId(assignments, "position_id") ?? normalizeOptionalId(previousCandidateState?.position_id);
+          await recordCandidateReplacement({
+            replacedCandidateId: saved,
+            replacementCandidateId: afterReplacedById,
+            previousCompanyStatus: previousCandidateState?.company_status ?? null,
+            previousReplacementCandidateId: normalizeOptionalId(previousCandidateState?.replaced_by_candidate_id),
+            companierId,
+            positionId,
+            actorId: user.id,
+            actorName: user.name || "User",
+            ip,
+          });
+        }
+      }
+    }
     return saved;
   } catch (error) {
     if (error instanceof IdempotentReplay) throw error;

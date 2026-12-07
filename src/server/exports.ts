@@ -232,6 +232,469 @@ function sectionsFromLines(lines: string[]): PdfSection[] {
   return kvRows.length ? [{ kind: "kv", title: "Details", rows: kvRows }] : [];
 }
 
+export type TicketInvoicePdfInput = {
+  companyName: string;
+  companyAddress: string;
+  companyMobile: string;
+  companyEmail: string;
+  logoDataUrl?: string | null;
+  signatureDataUrl?: string | null;
+  invoiceNo: string;
+  invoiceDate: string;
+  customerId: string;
+  terms: string;
+  billToName: string;
+  billToAddress: string;
+  billToMobile: string;
+  billToEmail: string;
+  route: string;
+  airline: string;
+  pnr: string;
+  flightDate: string;
+  flightTime: string;
+  currency: string;
+  currencySymbol: string;
+  lines: Array<{ sl: number; description: string; qty: string; unitPrice: string; amount: string }>;
+  subtotal: string;
+  taxRate: string;
+  taxAmount: string;
+  total: string;
+  bank1: {
+    accountNo: string;
+    accountName: string;
+    branchName: string;
+    bankName: string;
+    swiftNo: string;
+    ibanNo: string;
+  };
+  bank2: {
+    accountNo: string;
+    accountName: string;
+    branchName: string;
+    bankName: string;
+    swiftNo: string;
+    ibanNo: string;
+  };
+};
+
+export async function ticketInvoicePdfBuffer(input: TicketInvoicePdfInput): Promise<Buffer> {
+  const { fonts, allowed } = fontBundle();
+  const pdfMake = (await import("pdfmake")).default as unknown as PdfFactory;
+  pdfMake.setFonts({ Roboto: fonts });
+  pdfMake.setLocalAccessPolicy((candidate) => allowed.has(path.resolve(candidate)));
+  pdfMake.setUrlAccessPolicy(() => false);
+
+  const NAVY = "#162144";
+  const TITLE_BLUE = "#0d4a7b";
+  const sym = input.currencySymbol;
+
+  const headerCols: Array<Record<string, unknown>> = [];
+  if (input.logoDataUrl) {
+    headerCols.push({ image: input.logoDataUrl, fit: [82, 62], width: 92 });
+  }
+  headerCols.push({
+    width: "*",
+    text: input.companyName,
+    fontSize: 17,
+    bold: true,
+    color: TITLE_BLUE,
+    margin: [2, 18, 0, 0],
+  });
+  headerCols.push({
+    width: "auto",
+    text: "INVOICE",
+    fontSize: 25,
+    color: TITLE_BLUE,
+    alignment: "right",
+    margin: [0, 12, 0, 0],
+  });
+
+  const billToLines: Array<Record<string, unknown>> = [
+    { text: input.billToName || "—", fontSize: 9.5, color: "#000000", margin: [0, 4, 0, 1] },
+  ];
+  if (input.billToAddress) billToLines.push({ text: input.billToAddress, fontSize: 9, color: "#000000", margin: [0, 0, 0, 1] });
+  if (input.billToMobile) billToLines.push({ text: input.billToMobile, fontSize: 9, color: "#000000", margin: [0, 0, 0, 1] });
+  if (input.billToEmail) billToLines.push({ text: input.billToEmail, fontSize: 9, color: "#000000" });
+
+  const itemHeader = [
+    { text: "SL No.", fontSize: 9, bold: true, color: "#FFFFFF", fillColor: NAVY },
+    { text: "DESCRIPTION", fontSize: 9, bold: true, color: "#FFFFFF", fillColor: NAVY },
+    { text: "QTY", fontSize: 9, bold: true, color: "#FFFFFF", fillColor: NAVY, alignment: "right" },
+    { text: `UNIT PRICE (${sym})`, fontSize: 9, bold: true, color: "#FFFFFF", fillColor: NAVY, alignment: "right" },
+    { text: `AMOUNT (${sym})`, fontSize: 9, bold: true, color: "#FFFFFF", fillColor: NAVY, alignment: "right" },
+  ];
+
+  const itemBody =
+    input.lines.length > 0
+      ? input.lines.map((line) => [
+          { text: `${line.sl}.`, fontSize: 9, color: "#000000" },
+          { text: line.description || "Air Ticket", fontSize: 9, color: "#000000" },
+          { text: line.qty || "1", fontSize: 9, color: "#000000", alignment: "right" },
+          { text: line.unitPrice, fontSize: 9, color: "#000000", alignment: "right" },
+          { text: line.amount, fontSize: 9, color: "#000000", alignment: "right" },
+        ])
+      : [[{ text: "No line items recorded.", colSpan: 5, fontSize: 9, color: "#64748B", alignment: "center" }, {}, {}, {}, {}]];
+
+  const content: Array<Record<string, unknown>> = [
+    { columns: headerCols, columnGap: 10, margin: [0, 0, 0, 12] },
+    {
+      stack: [
+        { text: input.companyAddress, fontSize: 9.5, bold: true },
+        { text: `Mobile: ${input.companyMobile}`, fontSize: 9.5, bold: true },
+        { text: `Email: ${input.companyEmail}`, fontSize: 9.5, bold: true },
+      ],
+      margin: [0, 0, 0, 14],
+    },
+    {
+      columns: [
+        {
+          width: "44%",
+          stack: [
+            {
+              table: {
+                widths: ["*"],
+                body: [[{ text: "BILL TO", fontSize: 9, bold: true, color: "#FFFFFF", fillColor: NAVY, margin: [4, 2, 4, 2] }]],
+              },
+              layout: "noBorders",
+            },
+            ...billToLines,
+          ],
+        },
+        { width: "22%", text: "" },
+        {
+          width: "34%",
+          stack: [
+            { text: [{ text: "DATE: ", bold: true }, input.invoiceDate], fontSize: 9.5, margin: [0, 10, 0, 3] },
+            { text: [{ text: "INVOICE: ", bold: true }, input.invoiceNo], fontSize: 9.5, margin: [0, 0, 0, 3] },
+            { text: [{ text: "CUSTOMER ID: ", bold: true }, input.customerId], fontSize: 9.5, margin: [0, 0, 0, 3] },
+            { text: [{ text: "TERMS: ", bold: true }, input.terms], fontSize: 9.5 },
+          ],
+        },
+      ],
+      margin: [0, 0, 0, 14],
+    },
+    {
+      table: {
+        widths: ["36%", "42%", "22%"],
+        body: [
+          [
+            { text: `Route: ${input.route}`, fontSize: 9.5, bold: true },
+            { text: `Airlines Name: ${input.airline}`, fontSize: 9.5, bold: true },
+            { text: `PNR: ${input.pnr}`, fontSize: 9.5, bold: true },
+          ],
+          [
+            { text: `Flight Date: ${input.flightDate}`, fontSize: 9.5, bold: true },
+            { text: `Flight Time: ${input.flightTime}`, fontSize: 9.5, bold: true },
+            { text: `Currency: ${input.currency}`, fontSize: 9.5, bold: true },
+          ],
+        ],
+      },
+      layout: "noBorders",
+      margin: [0, 0, 0, 8],
+    },
+    {
+      table: {
+        headerRows: 1,
+        dontBreakRows: true,
+        widths: [42, "*", 38, 86, 78],
+        body: [itemHeader, ...itemBody],
+      },
+      layout: {
+        hLineWidth: () => 0.7,
+        vLineWidth: () => 0.7,
+        hLineColor: (i: number) => (i <= 1 ? NAVY : "#000000"),
+        vLineColor: () => "#000000",
+        paddingTop: () => 4,
+        paddingBottom: () => 4,
+        paddingLeft: () => 6,
+        paddingRight: () => 6,
+      },
+      margin: [0, 0, 0, 18],
+    },
+    {
+      columns: [
+        {
+          width: "34%",
+          stack: [
+            { text: "Payment Methods: 1", fontSize: 10.5, bold: true, margin: [0, 0, 0, 3] },
+            { text: `Account Number: ${input.bank1.accountNo}`, fontSize: 8.5 },
+            { text: `Account Name: ${input.bank1.accountName}`, fontSize: 8.5 },
+            { text: `Branch Name: ${input.bank1.branchName}`, fontSize: 8.5 },
+            { text: `Bank Name: ${input.bank1.bankName}`, fontSize: 8.5 },
+            { text: `Swift No: ${input.bank1.swiftNo}`, fontSize: 8.5 },
+            { text: `IBAN No: ${input.bank1.ibanNo}`, fontSize: 8.5 },
+          ],
+        },
+        {
+          width: "33%",
+          stack: [
+            { text: "Payment Methods 2:", fontSize: 10.5, bold: true, margin: [0, 0, 0, 3] },
+            { text: `Account Number: ${input.bank2.accountNo}`, fontSize: 8.5 },
+            { text: `Account Name: ${input.bank2.accountName}`, fontSize: 8.5 },
+            { text: `Branch Name: ${input.bank2.branchName}`, fontSize: 8.5 },
+            { text: `Bank Name: ${input.bank2.bankName}`, fontSize: 8.5 },
+            { text: `Swift No: ${input.bank2.swiftNo}`, fontSize: 8.5 },
+            { text: `IBAN No: ${input.bank2.ibanNo}`, fontSize: 8.5 },
+          ],
+        },
+        {
+          width: "33%",
+          stack: [
+            {
+              margin: [0, 10, 0, 4],
+              table: {
+                widths: ["*", "auto"],
+                body: [
+                  [
+                    { text: "SUBTOTAL", fontSize: 9.5 },
+                    { text: `${sym} ${input.subtotal}`, fontSize: 9.5, alignment: "right" },
+                  ],
+                  [
+                    { text: "TAX RATE", fontSize: 9.5 },
+                    { text: `${input.taxRate}%`, fontSize: 9.5, alignment: "right" },
+                  ],
+                  [
+                    { text: "TAX", fontSize: 9.5 },
+                    { text: `${sym} ${input.taxAmount}`, fontSize: 9.5, alignment: "right" },
+                  ],
+                ],
+              },
+              layout: "noBorders",
+            },
+            {
+              table: {
+                widths: ["*", "auto"],
+                body: [
+                  [
+                    { text: "TOTAL", fontSize: 14, bold: true, color: "#FFFFFF", fillColor: NAVY, margin: [6, 4, 4, 4] },
+                    { text: `${sym} ${input.total}`, fontSize: 14, bold: true, color: "#FFFFFF", fillColor: NAVY, alignment: "right", margin: [4, 4, 6, 4] },
+                  ],
+                ],
+              },
+              layout: "noBorders",
+            },
+          ],
+        },
+      ],
+      columnGap: 8,
+      margin: [0, 0, 0, 18],
+    },
+    {
+      stack: [
+        ...(input.signatureDataUrl ? [{ image: input.signatureDataUrl, fit: [95, 62], margin: [0, 0, 0, 4] }] : [{ text: "", margin: [0, 38, 0, 0] }]),
+        { canvas: [{ type: "line", x1: 0, y1: 0, x2: 130, y2: 0, lineWidth: 0.8, lineColor: "#000000" }], margin: [0, 0, 0, 3] },
+        { text: "Authorised Signature", fontSize: 9.5, color: "#000000" },
+      ],
+      margin: [0, 0, 0, 22],
+    },
+    {
+      stack: [
+        { text: "Thank you for your business", fontSize: 9.5, alignment: "center", margin: [0, 0, 0, 6] },
+        { text: "If you have any questions about this invoice, please contact", fontSize: 9.5, alignment: "center", margin: [0, 0, 0, 6] },
+        {
+          text: `${input.companyName} at ${input.companyMobile} or ${input.companyEmail}`,
+          fontSize: 9.5,
+          bold: true,
+          alignment: "center",
+        },
+      ],
+    },
+  ];
+
+  const document = pdfMake.createPdf({
+    pageSize: "A4",
+    pageMargins: [34, 30, 34, 30],
+    defaultStyle: { font: "Roboto", fontSize: 9.5, lineHeight: 1.25, color: "#000000" },
+    content,
+    info: { title: `Invoice #${input.invoiceNo}` },
+  });
+  return document.getBuffer();
+}
+
+export type ReceiptVoucherPdfInput = {
+  companyName: string;
+  companyAddress: string;
+  companyMobile: string;
+  companyEmail: string;
+  logoDataUrl?: string | null;
+  signatureDataUrl?: string | null;
+  invoiceNo: string;
+  receiptNo: string;
+  receivedFrom: string;
+  amountFormatted: string;
+  amountWords: string;
+  paymentMethod: string;
+  transactionNo: string;
+  receivedFor: string;
+  receiptDate: string;
+  recipient: string;
+};
+
+export async function receiptVoucherPdfBuffer(input: ReceiptVoucherPdfInput): Promise<Buffer> {
+  const { fonts, allowed } = fontBundle();
+  const pdfMake = (await import("pdfmake")).default as unknown as PdfFactory;
+  pdfMake.setFonts({ Roboto: fonts });
+  pdfMake.setLocalAccessPolicy((candidate) => allowed.has(path.resolve(candidate)));
+  pdfMake.setUrlAccessPolicy(() => false);
+
+  const lowerMethod = input.paymentMethod.trim().toLowerCase();
+  const isCash = lowerMethod === "cash";
+  const isBank = lowerMethod.includes("bank") || lowerMethod.includes("online") || lowerMethod.includes("transfer");
+  const isCheque = lowerMethod.includes("cheque") || lowerMethod.includes("check");
+
+  const makeHeaderCols = (): Array<Record<string, unknown>> => {
+    const cols: Array<Record<string, unknown>> = [];
+    if (input.logoDataUrl) {
+      cols.push({ image: input.logoDataUrl, fit: [82, 62], width: 92 });
+    }
+    cols.push({
+      width: "*",
+      text: input.companyName,
+      fontSize: 18,
+      bold: true,
+      color: "#14193c",
+      margin: [10, 18, 0, 0],
+    });
+    cols.push({
+      width: 215,
+      table: {
+        widths: ["*"],
+        body: [
+          [
+            {
+              stack: [
+                { text: input.companyAddress, fontSize: 9.5 },
+                { text: `Mobile: ${input.companyMobile}`, fontSize: 9.5 },
+                { text: `Email: ${input.companyEmail}`, fontSize: 9.5 },
+              ],
+              margin: [10, 4, 0, 4],
+            },
+          ],
+        ],
+      },
+      layout: {
+        hLineWidth: () => 0,
+        vLineWidth: (i: number) => (i === 0 ? 0.8 : 0),
+        vLineColor: () => "#64748B",
+      },
+    });
+    return cols;
+  };
+
+  const dottedBottom = {
+    hLineWidth: (i: number, node: { table?: { body?: unknown[][] } }) => (i === (node.table?.body?.length ?? 1) ? 0.6 : 0),
+    vLineWidth: () => 0,
+    hLineColor: () => "#475569",
+    hLineStyle: () => ({ dash: { length: 2, space: 2 } }),
+    paddingTop: () => 6,
+    paddingBottom: () => 3,
+    paddingLeft: () => 0,
+    paddingRight: () => 0,
+  };
+
+  const valueCell = (val: string) => ({
+    table: { widths: ["*"], body: [[{ text: val || " ", fontSize: 10, color: "#000000" }]] },
+    layout: dottedBottom,
+  });
+
+  const methodLine = `${isCash ? "[X]" : "[ ]"} Cash    ${isBank ? "[X]" : "[ ]"} Online Bank Transfer    ${isCheque ? "[X]" : "[ ]"} Cheque`;
+
+  const buildVoucherPage = (pageBreakBefore: boolean): Array<Record<string, unknown>> => [
+    {
+      columns: makeHeaderCols(),
+      columnGap: 10,
+      margin: [0, 0, 0, 20],
+      ...(pageBreakBefore ? { pageBreak: "before" } : {}),
+    },
+    {
+      columns: [
+        { width: "*", text: "ΑΠΟΔΕΙΞΗ ΕΙΣΠΡΑΞΗΣ / RECEIPT VOUCHER", fontSize: 13.5, bold: true, color: "#000000" },
+        {
+          width: "auto",
+          text: [
+            { text: "Invoice No: ", bold: true },
+            `${input.invoiceNo}     `,
+            { text: "Recipient No: ", bold: true },
+            input.receiptNo,
+          ],
+          fontSize: 10.5,
+          alignment: "right",
+        },
+      ],
+      margin: [0, 0, 0, 14],
+    },
+    {
+      table: {
+        widths: [135, "*", 175, 165],
+        body: [
+          [
+            { text: "Έλαβα από\nReceived from", fontSize: 9.5, bold: true, margin: [0, 4, 4, 4] },
+            { ...valueCell(input.receivedFrom), colSpan: 3 },
+            {},
+            {},
+          ],
+          [
+            { text: "Το ποσό των Ευρώ\nThe sum of Euro", fontSize: 9.5, bold: true, margin: [0, 4, 4, 4] },
+            { ...valueCell(`${input.amountFormatted} (${input.amountWords}.)`), colSpan: 3 },
+            {},
+            {},
+          ],
+          [
+            { text: "Τρόπος Πληρωμής\nPayment Method", fontSize: 9.5, bold: true, margin: [0, 4, 4, 4] },
+            valueCell(methodLine),
+            { text: "Αρ. Λογαριασμού ή Αρ. Συναλλαγής\nA/C No. Or Transaction No.", fontSize: 9, bold: true, margin: [12, 4, 4, 4] },
+            valueCell(input.transactionNo),
+          ],
+          [
+            { text: "Για\nFor", fontSize: 9.5, bold: true, margin: [0, 4, 4, 4] },
+            { ...valueCell(input.receivedFor || "Air Ticket"), colSpan: 3 },
+            {},
+            {},
+          ],
+          [
+            { text: "Ημερομηνία\nDate", fontSize: 9.5, bold: true, margin: [0, 4, 4, 4] },
+            valueCell(input.receiptDate),
+            { text: "Ο λήπτης\nThe Recipient", fontSize: 9.5, bold: true, margin: [12, 4, 4, 4] },
+            valueCell(input.recipient),
+          ],
+        ],
+      },
+      layout: "noBorders",
+      margin: [0, 0, 0, 18],
+    },
+    {
+      stack: [
+        ...(input.signatureDataUrl ? [{ image: input.signatureDataUrl, fit: [95, 62], margin: [0, 0, 0, 4] }] : [{ text: "", margin: [0, 38, 0, 0] }]),
+        { canvas: [{ type: "line", x1: 0, y1: 0, x2: 130, y2: 0, lineWidth: 0.8, lineColor: "#000000" }], margin: [0, 0, 0, 3] },
+        { text: "Authorised Signature", fontSize: 9.5, color: "#000000" },
+      ],
+      margin: [0, 0, 0, 24],
+    },
+    {
+      text: "THANK YOU FOR YOUR BUSINESS",
+      fontSize: 10,
+      bold: true,
+      color: "#0d4a7b",
+      alignment: "center",
+    },
+  ];
+
+  const content: Array<Record<string, unknown>> = [
+    ...buildVoucherPage(false),
+    ...buildVoucherPage(true),
+  ];
+
+  const document = pdfMake.createPdf({
+    pageSize: "A4",
+    pageOrientation: "landscape",
+    pageMargins: [40, 34, 40, 30],
+    defaultStyle: { font: "Roboto", fontSize: 9.5, lineHeight: 1.25, color: "#000000" },
+    content,
+    info: { title: `Receipt Voucher #${input.receiptNo}` },
+  });
+  return document.getBuffer();
+}
+
 export async function pdfBuffer(title: string, lines: string[], options?: PdfOptions): Promise<Buffer> {
   const { fonts, allowed } = fontBundle();
   const pdfMake = (await import("pdfmake")).default as unknown as PdfFactory;

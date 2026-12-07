@@ -1,8 +1,19 @@
 "use client";
 
-import { Check } from "lucide-react";
+import {
+  BookOpen,
+  Copy,
+  CreditCard,
+  FileText,
+  Globe,
+  GraduationCap,
+  Heart,
+  IdCard,
+  Send,
+  ShieldCheck,
+  User,
+} from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
 import { journeyStepVisual, type JourneyCompletion } from "@/lib/candidate-journey-status";
 
 export type JourneyStep = {
@@ -10,6 +21,39 @@ export type JourneyStep = {
   label: string;
   href: string;
 };
+
+function StepIcon({ step, active }: { step: number; active: boolean }) {
+  const className = active
+    ? "h-[18px] w-[18px] shrink-0 text-white"
+    : "h-[18px] w-[18px] shrink-0 text-slate-400 transition-colors group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300";
+
+  switch (step) {
+    case 1:
+      return <User className={className} strokeWidth={1.9} />;
+    case 2:
+      return <BookOpen className={className} strokeWidth={1.9} />;
+    case 3:
+      return <ShieldCheck className={className} strokeWidth={1.9} />;
+    case 4:
+      return <Heart className={className} strokeWidth={1.9} />;
+    case 5:
+      return <Globe className={className} strokeWidth={1.9} />;
+    case 6:
+      return <GraduationCap className={className} strokeWidth={1.9} />;
+    case 7:
+      return <Send className={className} strokeWidth={1.9} />;
+    case 8:
+      return <IdCard className={className} strokeWidth={1.9} />;
+    case 9:
+      return <FileText className={className} strokeWidth={1.9} />;
+    case 10:
+      return <Copy className={className} strokeWidth={1.9} />;
+    case 11:
+      return <CreditCard className={className} strokeWidth={1.9} />;
+    default:
+      return <FileText className={className} strokeWidth={1.9} />;
+  }
+}
 
 export function CandidateJourney({
   step,
@@ -20,114 +64,54 @@ export function CandidateJourney({
   steps: JourneyStep[];
   completion?: JourneyCompletion;
 }) {
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const activeRef = useRef<HTMLAnchorElement>(null);
-  const [edges, setEdges] = useState({ left: false, right: false });
-
-  const syncEdges = useCallback(() => {
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-    setEdges({
-      left: scroller.scrollLeft > 8,
-      right: scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 8,
-    });
-  }, []);
-
-  useEffect(() => {
-    const scroller = scrollerRef.current;
-    const active = activeRef.current;
-    if (!scroller || !active) return;
-    const scrollerBox = scroller.getBoundingClientRect();
-    const activeBox = active.getBoundingClientRect();
-    const delta = activeBox.left - scrollerBox.left - (scroller.clientWidth - activeBox.width) / 2;
-    scroller.scrollTo({ left: Math.max(0, scroller.scrollLeft + delta), behavior: "smooth" });
-    const frame = window.requestAnimationFrame(syncEdges);
-    return () => window.cancelAnimationFrame(frame);
-  }, [step, syncEdges]);
-
-  useEffect(() => {
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-    syncEdges();
-    const observer = new ResizeObserver(syncEdges);
-    observer.observe(scroller);
-    return () => observer.disconnect();
-  }, [steps.length, syncEdges]);
-
-  const mask =
-    edges.left && edges.right
-      ? "[mask-image:linear-gradient(to_right,transparent,black_12px,black_calc(100%-12px),transparent)]"
-      : edges.left
-        ? "[mask-image:linear-gradient(to_right,transparent,black_12px)]"
-        : edges.right
-          ? "[mask-image:linear-gradient(to_right,black_calc(100%-12px),transparent)]"
-          : "";
-
   return (
-    <div className="border-t border-[var(--rc-line)] bg-[color-mix(in_srgb,var(--rc-heading)_3%,var(--rc-card))] px-4 py-4 md:px-6 md:py-5">
-      <div className="mb-3 flex items-center justify-between gap-3 px-1">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--rc-muted)]">Navigation steps</p>
-        <p className="rounded-full border border-[var(--rc-line)] bg-[var(--rc-card)] px-2.5 py-1 text-[11px] font-semibold tabular-nums tracking-wide text-[var(--rc-muted)]">
-          Step {step} of {steps.length}
-        </p>
-      </div>
-      <div
-        ref={scrollerRef}
-        onScroll={syncEdges}
-        className={`overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${mask}`}
-      >
-        <ol className="flex w-max items-start py-1">
-          {steps.map((item, index) => {
-            const active = item.step === step;
-            const done = journeyStepVisual(item.step, step, completion) === "completed";
-            const last = index === steps.length - 1;
-            const indexLabel = String(item.step).padStart(2, "0");
-            const railOn = "bg-[#102033] [.dark_&]:bg-[#8eabc8]";
-            const railOff = "bg-[var(--rc-line)]";
-            return (
-              <li key={item.step} className="w-[7.75rem] shrink-0">
-                <Link
-                  ref={active ? activeRef : undefined}
-                  href={item.href}
-                  aria-current={active ? "step" : undefined}
-                  title={item.label}
-                  className={`group flex w-full flex-col items-center rounded-xl px-0.5 py-1.5 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#102033]/30 [.dark_&]:focus-visible:ring-[#8eabc8]/40 ${
-                    active ? "bg-[color-mix(in_srgb,#102033_6%,var(--rc-card))]" : "hover:bg-[var(--rc-hover)]"
+    <nav
+      aria-label="Navigation steps"
+      className="rounded-2xl border border-[var(--rc-line)] bg-[var(--rc-card)] p-4 shadow-sm"
+    >
+      <p className="px-2 pb-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+        Navigation Steps
+      </p>
+      <ol className="space-y-1.5">
+        {steps.map((item) => {
+          const visual = journeyStepVisual(item.step, step, completion);
+          const active = item.step === step;
+          return (
+            <li key={item.step}>
+              <Link
+                href={item.href}
+                aria-current={active ? "step" : undefined}
+                data-step-state={visual}
+                title={item.label}
+                className={`group flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left outline-none transition-all focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+                  active
+                    ? "bg-gradient-to-r from-[#2563eb] to-[#1d4ed8] text-white shadow-[0_10px_22px_-10px_rgba(37,99,235,0.75)]"
+                    : "bg-transparent text-slate-800 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5"
+                }`}
+              >
+                <StepIcon step={item.step} active={active} />
+                <span
+                  className={`min-w-0 flex-1 truncate text-[13.5px] font-semibold ${
+                    active ? "text-white" : "text-slate-800 dark:text-slate-200"
                   }`}
                 >
-                  <span className="flex h-8 w-full items-center gap-1.5">
-                    <span aria-hidden className={`h-px flex-1 ${index === 0 ? "invisible" : done || active ? railOn : railOff}`} />
-                    <span
-                      aria-hidden
-                      className={`grid shrink-0 place-items-center rounded-full font-semibold tabular-nums ${
-                        active
-                          ? "h-8 w-8 bg-[#102033] text-[12px] text-white shadow-[0_8px_16px_-10px_rgba(16,32,51,0.9)] ring-4 ring-[color-mix(in_srgb,#102033_14%,var(--rc-card))] [.dark_&]:bg-[#e7eef8] [.dark_&]:text-[#102033] [.dark_&]:ring-[color-mix(in_srgb,#e7eef8_16%,transparent)]"
-                          : done
-                            ? "h-7 w-7 border border-[color-mix(in_srgb,#0f766e_45%,var(--rc-line))] bg-[color-mix(in_srgb,#0f766e_10%,var(--rc-card))] text-[#0f766e] [.dark_&]:text-[#6ee7b7]"
-                            : "h-7 w-7 border border-[var(--rc-line)] bg-[var(--rc-card)] text-[11px] text-[var(--rc-faint)] group-hover:border-[color-mix(in_srgb,var(--rc-heading)_28%,var(--rc-line))] group-hover:text-[var(--rc-heading)]"
-                      }`}
-                    >
-                      {done ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} /> : indexLabel}
-                    </span>
-                    <span aria-hidden className={`h-px flex-1 ${last ? "invisible" : done ? railOn : railOff}`} />
-                  </span>
-                  <span
-                    className={`mt-2 line-clamp-2 min-h-[2.3em] w-full px-1 text-[11.5px] leading-[1.25] ${
-                      active
-                        ? "font-semibold text-[#102033] [.dark_&]:text-[var(--rc-heading)]"
-                        : done
-                          ? "font-medium text-[var(--rc-heading)]"
-                          : "font-medium text-[var(--rc-muted)] group-hover:text-[var(--rc-heading)]"
-                    }`}
-                  >
-                    {item.label}
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
-        </ol>
-      </div>
-    </div>
+                  {item.label}
+                </span>
+                <span
+                  aria-hidden
+                  className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11.5px] font-semibold tabular-nums ${
+                    active
+                      ? "bg-white/20 text-white"
+                      : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                  }`}
+                >
+                  {item.step}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }

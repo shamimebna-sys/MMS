@@ -41,6 +41,9 @@ export function RoleSelect({
   name,
   options,
   defaultValue,
+  value: controlledValue,
+  onValueChange,
+  disabled = false,
   required = false,
   emptyLabel,
   searchPlaceholder = "Search roles",
@@ -53,6 +56,9 @@ export function RoleSelect({
   name: string;
   options: RoleOption[];
   defaultValue: string;
+  value?: string;
+  onValueChange?: (next: string) => void;
+  disabled?: boolean;
   required?: boolean;
   emptyLabel: string;
   searchPlaceholder?: string;
@@ -66,7 +72,12 @@ export function RoleSelect({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState(defaultValue);
+  const [internalValue, setInternalValue] = useState(defaultValue);
+  const value = controlledValue !== undefined ? controlledValue : internalValue;
+  const setValue = (next: string) => {
+    if (controlledValue === undefined) setInternalValue(next);
+    onValueChange?.(next);
+  };
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -137,6 +148,7 @@ export function RoleSelect({
   }, [open]);
 
   function openMenu(start: "selected" | "first" | "last") {
+    if (disabled) return;
     const dialog = triggerRef.current?.closest("[role='dialog']");
     setHost(dialog instanceof HTMLElement ? dialog : document.body);
     setQuery("");
@@ -288,7 +300,8 @@ export function RoleSelect({
       <select
         name={name}
         value={value}
-        required={required}
+        disabled={disabled}
+        required={required && !disabled}
         tabIndex={-1}
         aria-hidden="true"
         className="sr-only"
@@ -305,15 +318,21 @@ export function RoleSelect({
         ref={triggerRef}
         id={id}
         type="button"
+        disabled={disabled}
         role="combobox"
         aria-haspopup="listbox"
-        aria-expanded={open}
+        aria-expanded={open && !disabled}
         aria-controls={listId}
-        aria-activedescendant={open ? activeId : undefined}
-        aria-required={required || undefined}
-        onClick={() => (open ? closeMenu() : openMenu("selected"))}
+        aria-activedescendant={open && !disabled ? activeId : undefined}
+        aria-required={required && !disabled ? true : undefined}
+        aria-disabled={disabled || undefined}
+        onClick={() => {
+          if (disabled) return;
+          if (open) closeMenu();
+          else openMenu("selected");
+        }}
         onKeyDown={(event) => {
-          if (open) return;
+          if (disabled || open) return;
           if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             openMenu("selected");
@@ -322,7 +341,12 @@ export function RoleSelect({
             openMenu("last");
           }
         }}
-        className={cn("control flex items-center justify-between gap-2 text-left", triggerClassName, open && focusRing)}
+        className={cn(
+          "control flex items-center justify-between gap-2 text-left",
+          triggerClassName,
+          open && !disabled && focusRing,
+          disabled && "cursor-not-allowed opacity-60",
+        )}
       >
         <span className="min-w-0 flex-1 truncate">{selectedLabel}</span>
         <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted transition-transform duration-150", open && "rotate-180")} aria-hidden="true" />

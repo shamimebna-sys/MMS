@@ -12,6 +12,7 @@ import {
   type OfficeSubmission,
 } from "@/lib/payment-idempotency";
 import { canMutateTable, recordScope, type AccessUser } from "@/lib/auth/permissions";
+import { validateCurrencyExchangeRate } from "@/lib/currency-rate";
 import { retainPassportHistory } from "@/lib/candidate-passport";
 import { prisma } from "@/lib/db";
 import type { SqlClient } from "@/lib/payment-ledger";
@@ -142,6 +143,11 @@ function officeFromRow(row: {
 export async function createPaymentRecord(user: AccessUser, input: PaymentInput, ip: string | null, idempotencyKey?: string | null) {
   if (!canMutateTable(user, "payments", "add")) throw new Error("You cannot add payments.");
   const parsed = paymentSchema.parse(input);
+  const rateCheck = validateCurrencyExchangeRate({
+    currencyId: parsed.currencyId,
+    exchangeRate: parsed.exchangeRate,
+  });
+  if (!rateCheck.ok) throw new Error(rateCheck.error);
   const scope = recordScope(user);
   let agentId = parsed.agentId;
   let candidateId = parsed.candidateId;
@@ -195,6 +201,7 @@ export async function createPaymentRecord(user: AccessUser, input: PaymentInput,
           candidateId,
           agentId,
           currencyId: parsed.currencyId,
+          exchangeRate: rateCheck.exchangeRate,
           paymentMethod: parsed.paymentMethod,
           remarks: parsed.remarks,
           status: "A",

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus, Search, Upload } from "lucide-react";
+import { ExternalLink, FileText, Plus, Search, Upload } from "lucide-react";
 import { isImagePath } from "@/lib/media";
 import { saveWalletPaymentStateAction } from "@/app/(workspace)/wallet/actions";
 import { BreadFormShell } from "@/components/records/bread-form-shell";
@@ -92,6 +92,17 @@ export default async function WalletPage({
                       </option>
                     ))}
                   </select>
+                </label>
+                <label className="block">
+                  <span className="record-label">Euro Rate</span>
+                  <input
+                    name="exchange_rate"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="Required for TAKA / BDT"
+                    className="control"
+                  />
                 </label>
                 <label className="block">
                   <span className="record-label">Payment Method</span>
@@ -250,11 +261,14 @@ export default async function WalletPage({
                       ) : (
                         <a
                           href={entry.documentHref}
-                          className="text-[13px] font-medium text-accent hover:underline"
+                          className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium text-blue-600 transition-colors hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300"
                           target="_blank"
                           rel="noreferrer"
+                          title="View document"
                         >
-                          View
+                          <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                          <span>View</span>
+                          <ExternalLink className="h-3 w-3 shrink-0 opacity-75" aria-hidden />
                         </a>
                       )
                     ) : (

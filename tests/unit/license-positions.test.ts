@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { licensePositionExportLines, presentLicensePosition, type StoredLicensePosition } from "@/lib/license-positions";
+import {
+  evaluateLicensePositionQuota,
+  licensePositionExportLines,
+  normalizeCompanyEntityType,
+  parseLicensePositionsPayload,
+  presentLicensePosition,
+  type StoredLicensePosition,
+} from "@/lib/license-positions";
 
 const cook: StoredLicensePosition = {
   id: 87,
@@ -70,5 +77,88 @@ describe("stored license positions", () => {
       "id 86 | position 10 | title Waiter | quantity blank | created blank | updated blank",
     ]);
     expect(licensePositionExportLines([])).toEqual(["Positions: none stored"]);
+  });
+
+  it("parses valid license positions and rejects duplicates or non-positive quantities", () => {
+    expect(
+      parseLicensePositionsPayload(
+        JSON.stringify([
+          { positionId: "2", quantity: "5" },
+          { positionId: "17", quantity: "3" },
+        ]),
+      ),
+    ).toEqual([
+      { positionId: 2, quantity: 5 },
+      { positionId: 17, quantity: 3 },
+    ]);
+
+    expect(parseLicensePositionsPayload("[]")).toEqual([]);
+    expect(() =>
+      parseLicensePositionsPayload(
+        JSON.stringify([
+          { positionId: "2", quantity: "1" },
+          { positionId: "2", quantity: "4" },
+        ]),
+      ),
+    ).toThrow(/Duplicate position/i);
+    expect(() =>
+      parseLicensePositionsPayload(JSON.stringify([{ positionId: "2", quantity: "0" }])),
+    ).toThrow(/greater than 0/i);
+    expect(() =>
+      parseLicensePositionsPayload(JSON.stringify([{ positionId: "", quantity: "2" }])),
+    ).toThrow(/valid position/i);
+  });
+
+  it("enforces license position quota caps and normalizes company entity type", () => {
+    expect(normalizeCompanyEntityType("Individual")).toBe("Individual");
+    expect(normalizeCompanyEntityType("individual")).toBe("Individual");
+    expect(normalizeCompanyEntityType("Company")).toBe("Company");
+    expect(normalizeCompanyEntityType(null)).toBe("Company");
+
+    // Cashier qty 2: assigning 1st (assigned=0) and 2nd (assigned=1) succeeds; 3rd (assigned=2) is blocked
+    expect(
+      evaluateLicensePositionQuota({
+        positionTitle: "Cashier",
+        totalQuota: 2,
+        assignedCount: 0,
+        companyHasLicensedPositions: true,
+      }),
+    ).toBeNull();
+    expect(
+      evaluateLicensePositionQuota({
+        positionTitle: "Cashier",
+        totalQuota: 2,
+        assignedCount: 1,
+        companyHasLicensedPositions: true,
+      }),
+    ).toBeNull();
+    expect(
+      evaluateLicensePositionQuota({
+        positionTitle: "Cashier",
+        totalQuota: 2,
+        assignedCount: 2,
+        companyHasLicensedPositions: true,
+      }),
+    ).toMatch(/Position quota reached for "Cashier": 2 of 2/);
+
+    // Position not on any active license when company has licensed positions configured
+    expect(
+      evaluateLicensePositionQuota({
+        positionTitle: "Driver",
+        totalQuota: 0,
+        assignedCount: 0,
+        companyHasLicensedPositions: true,
+      }),
+    ).toMatch(/not included in any active license/i);
+
+    // Legacy company without any license positions configured remains unblocked
+    expect(
+      evaluateLicensePositionQuota({
+        positionTitle: "Driver",
+        totalQuota: 0,
+        assignedCount: 0,
+        companyHasLicensedPositions: false,
+      }),
+    ).toBeNull();
   });
 });

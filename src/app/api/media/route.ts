@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import { NextResponse } from "next/server";
-import { legacyStorageUrl, normalizeMediaPath } from "@/lib/media";
+import { isLikelyMediaPath, legacyStorageUrl, normalizeMediaPath } from "@/lib/media";
 import { getCurrentUser } from "@/server/current-user";
 import { mimeTypeForPath, resolveLocalDiskMedia } from "@/server/local-media";
 import { canReadMediaPath, canReadStoredFile, isPublishedMedia } from "@/server/media-access";
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
   const decoded = decodeSafePath(raw);
   if (decoded == null) return new NextResponse("Not found", { status: 404 });
   const mediaPath = normalizeMediaPath(decoded).replace(/^\/+/, "");
-  if (!mediaPath) return new NextResponse("Not found", { status: 404 });
+  if (!mediaPath || !isLikelyMediaPath(mediaPath)) return new NextResponse("Not found", { status: 404 });
   const user = await getCurrentUser();
 
   const localMatch = LOCAL_STORED_PATH.exec(mediaPath);

@@ -18,6 +18,10 @@ export const paymentSchema = z.object({
   candidateId: optionalId,
   agentId: optionalId,
   currencyId: optionalId,
+  exchangeRate: z
+    .union([z.string(), z.number(), z.null()])
+    .optional()
+    .transform((value) => (value == null ? "" : String(value).trim())),
   paymentMethod: z.enum(["CASH", "SELF", "CHEQUE", "ONLINE", ""]).optional().transform((value) => (value ? value : null)),
   remarks: z
     .string()

@@ -70,7 +70,7 @@ export function sectionKeyFor(name: string, input: string): RecordSectionKey {
   const normalized = name.toLowerCase();
   if (normalized.includes("password") || normalized === "username") return "access";
   if (/(^|_)(bank|iban|swift)(_|$)/.test(normalized)) return "bank";
-  if (/_id$/.test(normalized)) return "relations";
+  if (normalized === "company_status" || /_id$/.test(normalized)) return "relations";
   if (/(email|phone|mobile|fax|whatsapp|address|city|district|division|country|zip|postal|contact|thana|upazila)/.test(normalized)) {
     return "contact";
   }

@@ -1,9 +1,20 @@
 import { FormModal } from "@/components/records/form-modal";
-import { BreadForm } from "@/components/records/bread-form";
+import { BreadForm, saveTicketInvoiceStateAction } from "@/components/records/bread-form";
+import { LicensePositionsEditor } from "@/components/records/license-positions-editor";
+import { TicketInvoiceForm } from "@/components/records/ticket-invoice-form";
 import { keepIdempotencyKey } from "@/lib/payment-idempotency";
 import { alignCandidateCreateFields } from "@/components/records/candidate-sections";
-import { loadBreadForm, type FormField } from "@/server/bread-form";
+import {
+  isPaymentRequestPrefillSlug,
+  loadBreadForm,
+  prefillPaymentRequestFields,
+  prefillTicketInvoiceMoneyReceiptFields,
+  type FormField,
+} from "@/server/bread-form";
+import { isTicketInvoiceMoneyReceiptSlug } from "@/lib/ticket-invoice-money-receipts";
 import { requireUser } from "@/server/current-user";
+import { loadLicensePositionEditorData } from "@/server/license-positions";
+import { loadTicketInvoiceFormData } from "@/server/ticket-invoice-form";
 
 function preset(fields: FormField[], name: string, raw: string | undefined) {
   if (!raw || !/^\d+$/.test(raw)) return;
@@ -33,6 +44,7 @@ export async function RecordComposer({
   invoice,
   ticketInvoice,
   candidate,
+  companier,
   idempotencyKey,
   error,
   closeHref,
@@ -43,17 +55,42 @@ export async function RecordComposer({
   invoice?: string;
   ticketInvoice?: string;
   candidate?: string;
+  companier?: string;
   idempotencyKey?: string;
   error?: string;
   closeHref: string;
 }) {
   if (mode === "edit" && (slug === "candidates" || slug === "candidate")) return null;
   const user = await requireUser();
+  if (slug === "ticket-invoices" || slug === "ticket_invoices") {
+    const ticketData = await loadTicketInvoiceFormData(user, mode === "edit" ? (id ?? null) : null);
+    if (ticketData) {
+      return (
+        <TicketInvoiceForm
+          data={ticketData}
+          backHref={closeHref}
+          action={saveTicketInvoiceStateAction}
+          error={error}
+          modal
+        />
+      );
+    }
+  }
   const form = await loadBreadForm(slug, mode, mode === "edit" ? (id ?? null) : null, user);
   if (form && mode === "add") {
     preset(form.fields, "invoice_id", invoice);
     preset(form.fields, "ticket_invoice_id", ticketInvoice);
+    if (isTicketInvoiceMoneyReceiptSlug(slug) && ticketInvoice) {
+      await prefillTicketInvoiceMoneyReceiptFields(form.fields, ticketInvoice);
+    }
     preset(form.fields, "candidate_id", candidate);
+    if (isPaymentRequestPrefillSlug(slug) && candidate) {
+      await prefillPaymentRequestFields(form.fields, candidate, user);
+    }
+    if (companier && /^\d+$/.test(companier)) {
+      form.fields = form.fields.filter((field) => field.name !== "companier_id");
+      preset(form.fields, "companier_id", companier);
+    }
     if (slug === "payments" || slug === "payment") hide(form.fields, "idempotency_key", keepIdempotencyKey(idempotencyKey));
   }
   if (form && mode === "add" && (slug === "candidates" || slug === "candidate")) {
@@ -84,6 +121,10 @@ export async function RecordComposer({
       </FormModal>
     );
   }
+  const isLicense = slug === "licenses" || slug === "license";
+  const licensePositionsData =
+    form && isLicense ? await loadLicensePositionEditorData(isEdit ? (id ?? null) : null) : null;
+
   return (
     <BreadForm
       slug={form.slug}
@@ -93,6 +134,14 @@ export async function RecordComposer({
       backHref={closeHref}
       error={error}
       modal
+      extraSection={
+        licensePositionsData ? (
+          <LicensePositionsEditor
+            options={licensePositionsData.options}
+            initialRows={licensePositionsData.initialRows}
+          />
+        ) : undefined
+      }
     />
   );
 }
