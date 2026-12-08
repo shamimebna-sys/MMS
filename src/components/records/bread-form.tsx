@@ -22,6 +22,7 @@ import { UserAccountForm } from "@/components/records/user-account-form";
 import { acceptedIdempotencyKey } from "@/lib/payment-idempotency";
 import { readBreadFormTarget, submitBreadForm, type FormField } from "@/server/bread-form";
 import { saveTicketInvoiceForm } from "@/server/ticket-invoice-form";
+import { saveAgencyInvoiceForm } from "@/server/agency-invoice-form";
 import { requestIp, requireUser } from "@/server/current-user";
 import { redirect, unstable_rethrow } from "next/navigation";
 
@@ -564,6 +565,22 @@ export async function saveTicketInvoiceStateAction(
   } catch (error) {
     unstable_rethrow(error);
     return { error: error instanceof Error ? error.message : "Could not save ticket invoice." };
+  }
+}
+
+export async function saveAgencyInvoiceStateAction(
+  _prevState: FormActionState | undefined,
+  formData: FormData,
+): Promise<FormActionState> {
+  "use server";
+  const user = await requireUser();
+  const { id, returnTo } = readBreadFormTarget(formData);
+  try {
+    await saveAgencyInvoiceForm(user, formData, await requestIp());
+    redirect(postSaveListHref("invoices", id != null, returnTo));
+  } catch (error) {
+    unstable_rethrow(error);
+    return { error: error instanceof Error ? error.message : "Could not save invoice." };
   }
 }
 

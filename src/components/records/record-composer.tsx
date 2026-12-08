@@ -1,5 +1,6 @@
 import { FormModal } from "@/components/records/form-modal";
-import { BreadForm, saveTicketInvoiceStateAction } from "@/components/records/bread-form";
+import { AgencyInvoiceForm } from "@/components/records/agency-invoice-form";
+import { BreadForm, saveAgencyInvoiceStateAction, saveTicketInvoiceStateAction } from "@/components/records/bread-form";
 import { LicensePositionsEditor } from "@/components/records/license-positions-editor";
 import { TicketInvoiceForm } from "@/components/records/ticket-invoice-form";
 import { keepIdempotencyKey } from "@/lib/payment-idempotency";
@@ -11,8 +12,10 @@ import {
   prefillTicketInvoiceMoneyReceiptFields,
   type FormField,
 } from "@/server/bread-form";
+import { isAgencyUser } from "@/lib/agency-invoice";
 import { isTicketInvoiceMoneyReceiptSlug } from "@/lib/ticket-invoice-money-receipts";
 import { requireUser } from "@/server/current-user";
+import { loadAgencyInvoiceFormData } from "@/server/agency-invoice-form";
 import { loadLicensePositionEditorData } from "@/server/license-positions";
 import { loadTicketInvoiceFormData } from "@/server/ticket-invoice-form";
 
@@ -62,6 +65,20 @@ export async function RecordComposer({
 }) {
   if (mode === "edit" && (slug === "candidates" || slug === "candidate")) return null;
   const user = await requireUser();
+  if ((slug === "invoices" || slug === "invoice") && isAgencyUser(user)) {
+    const agencyInvoiceData = await loadAgencyInvoiceFormData(user, mode === "edit" ? (id ?? null) : null);
+    if (agencyInvoiceData) {
+      return (
+        <AgencyInvoiceForm
+          data={agencyInvoiceData}
+          backHref={closeHref}
+          action={saveAgencyInvoiceStateAction}
+          error={error}
+          modal
+        />
+      );
+    }
+  }
   if (slug === "ticket-invoices" || slug === "ticket_invoices") {
     const ticketData = await loadTicketInvoiceFormData(user, mode === "edit" ? (id ?? null) : null);
     if (ticketData) {
