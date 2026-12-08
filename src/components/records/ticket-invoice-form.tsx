@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { BreadFormShell, type FormActionState } from "@/components/records/bread-form-shell";
+import { DefaultDateTimeInput } from "@/components/records/default-date-time-input";
 import { FormModal } from "@/components/records/form-modal";
 import type { TicketInvoiceFormData, TicketInvoiceLineDraft } from "@/server/ticket-invoice-form";
 
@@ -103,12 +104,13 @@ export function TicketInvoiceForm({
             <label htmlFor="ti-invoice-date" className="record-label">
               Invoice Date <span className="record-required">*</span>
             </label>
-            <input
+            <DefaultDateTimeInput
               id="ti-invoice-date"
               name="invoice_date"
               type="date"
               required
               defaultValue={values.invoiceDate}
+              autoFill={!isEdit && !values.invoiceDate}
               className="control"
             />
           </div>
@@ -284,13 +286,27 @@ export function TicketInvoiceForm({
               <label htmlFor="ti-flight-date" className="record-label">
                 Flight Date
               </label>
-              <input id="ti-flight-date" name="flight_date" type="date" defaultValue={values.flightDate} className="control" />
+              <DefaultDateTimeInput
+                id="ti-flight-date"
+                name="flight_date"
+                type="date"
+                defaultValue={values.flightDate}
+                autoFill={!isEdit && !values.flightDate}
+                className="control"
+              />
             </div>
             <div className="record-field">
               <label htmlFor="ti-flight-time" className="record-label">
                 Flight Time
               </label>
-              <input id="ti-flight-time" name="flight_time" type="time" defaultValue={values.flightTime} className="control" />
+              <DefaultDateTimeInput
+                id="ti-flight-time"
+                name="flight_time"
+                type="time"
+                defaultValue={values.flightTime}
+                autoFill={!isEdit && !values.flightTime}
+                className="control"
+              />
             </div>
           </div>
         </section>

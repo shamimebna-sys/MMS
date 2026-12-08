@@ -38,6 +38,7 @@ yarn-error.log*
 /data
 /docs/db.txt
 /docs/*.sql
+/role-test-users.txt
 /.tools
 /src/generated
 

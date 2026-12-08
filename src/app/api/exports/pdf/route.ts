@@ -3,6 +3,7 @@ import { loadDashboard } from "@/server/dashboard";
 import { pdfBuffer, receiptVoucherPdfBuffer, ticketInvoicePdfBuffer, type PdfOptions, type PdfSection } from "@/server/exports";
 import { amountToWords } from "@/lib/amount-words";
 import { canOperateTicketInvoiceMoneyReceipt } from "@/lib/ticket-invoice-money-receipts";
+import { canOperateMoneyReceipt } from "@/lib/money-receipts";
 import { legacyStorageUrl, normalizeMediaPath } from "@/lib/media";
 import { resolveLocalDiskMedia } from "@/server/local-media";
 import { announcementClassGroupExportLines, loadAnnouncementClassGroups } from "@/server/announcement-class-groups";
@@ -15,9 +16,8 @@ import { loadThanas, thanaExportLines } from "@/server/thanas";
 import { loadUnions, upazilaUnionExportLines } from "@/server/unions";
 import { loadUpazilas } from "@/server/upazilas";
 import { loadNotificationClassGroups, notificationClassGroupExportLines } from "@/server/notification-class-groups";
-import { invoiceCandidateExportLines, loadInvoiceCandidates } from "@/server/invoice-candidates";
 import { licensePositionExportLines, loadLicensePositions } from "@/server/license-positions";
-import { invoiceLineExportLines, loadInvoiceLines } from "@/server/invoice-lines";
+import { loadInvoiceLines } from "@/server/invoice-lines";
 import { loadTicketInvoiceLines } from "@/server/ticket-invoice-lines";
 import { displayValue } from "@/lib/utils";
 import { pool } from "@/lib/db";
@@ -166,6 +166,62 @@ export async function GET(request: Request) {
           },
         });
       }
+      if ((resourceParam === "invoice_money_receipts" || resourceParam === "invoice-money-receipts") && Number.isInteger(id) && id > 0) {
+        if (!canOperateMoneyReceipt(user, "read")) return new Response("Not found", { status: 404 });
+        const rRes = await pool.query(
+          `SELECT r.*,
+                  to_char(r.receipt_date, 'Mon DD, YYYY') AS receipt_date_fmt,
+                  i.invoice_no AS invoice_no,
+                  i.service AS invoice_service,
+                  a.name AS ag_name, a.address AS ag_address, a.mobile AS ag_mobile, a.email AS ag_email,
+                  a.logo AS ag_logo, a.signature AS ag_signature
+           FROM invoice_money_receipts r
+           LEFT JOIN invoices i ON i.id = r.invoice_id
+           LEFT JOIN agenciers a ON a.id = i.agenciers_id
+           WHERE r.id = $1
+           LIMIT 1`,
+          [id],
+        );
+        const rec = rRes.rows[0] as Record<string, unknown> | undefined;
+        if (!rec) return new Response("Not found", { status: 404 });
+        const val = (v: unknown) => (v == null ? "" : String(v).trim());
+        const amountNum = Number(rec.amount ?? 0);
+        const safeAmt = Number.isFinite(amountNum) ? amountNum : 0;
+        const receiptNo = val(rec.receipt_no) || String(id);
+        const safeNo = receiptNo.replace(/[^A-Za-z0-9_-]/g, "") || String(id);
+        const [logoDataUrl, signatureDataUrl] = await Promise.all([
+          loadImageDataUrl(val(rec.ag_logo)),
+          loadImageDataUrl(val(rec.ag_signature)),
+        ]);
+        const body = await receiptVoucherPdfBuffer({
+          companyName: val(rec.ag_name) || "Hopline ERP",
+          companyAddress: val(rec.ag_address),
+          companyMobile: val(rec.ag_mobile),
+          companyEmail: val(rec.ag_email),
+          logoDataUrl,
+          signatureDataUrl,
+          invoiceNo: val(rec.invoice_no) || val(rec.invoice_id) || "—",
+          receiptNo,
+          receivedFrom: val(rec.received_from),
+          amountFormatted: `€${safeAmt.toFixed(2)}`,
+          amountWords: amountToWords(safeAmt, "Euro", "Cents"),
+          paymentMethod: val(rec.payment_method) || "Cash",
+          transactionNo: val(rec.transaction_no),
+          receivedFor: val(rec.received_for) || val(rec.invoice_service) || "Service",
+          receiptDate: val(rec.receipt_date_fmt),
+          recipient: val(rec.recipient),
+        });
+        await writeAudit({ userId: user.id, action: "export_pdf", entityType: "reports", ip: await requestIp() });
+        return new Response(new Uint8Array(body), {
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": `attachment; filename="Receipt-${safeNo}.pdf"`,
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            Pragma: "no-cache",
+            Expires: "0",
+          },
+        });
+      }
       const resource = getResource(resourceParam);
       if (!resource || !Number.isInteger(id)) return new Response("Unknown record", { status: 404 });
       const row = await readRecord(resource, user, id);
@@ -175,8 +231,101 @@ export async function GET(request: Request) {
       const primaryRows = resource.columns.map((column) => ({ label: column, value: displayValue(row[column]) }));
       const relatedLines: string[] = [];
       if (resource.table === "invoices") {
-        relatedLines.push(...invoiceLineExportLines(await loadInvoiceLines(id)));
-        relatedLines.push(...invoiceCandidateExportLines(await loadInvoiceCandidates(id)));
+        const invLines = await loadInvoiceLines(id);
+        const invRes = await pool.query(
+          `SELECT i.*,
+                  to_char(i.issue_date, 'YYYY-MM-DD') AS issue_date_fmt,
+                  a.name AS ag_name, a.address AS ag_address, a.mobile AS ag_mobile, a.email AS ag_email,
+                  a.logo AS ag_logo, a.signature AS ag_signature,
+                  a.bank_account_name AS ag_bank_account_name, a.bank_account_no AS ag_bank_account_no,
+                  a.bank_name AS ag_bank_name, a.bank_branch_name AS ag_bank_branch_name,
+                  a.bank_swift_no AS ag_bank_swift_no, a.bank_iban_no AS ag_bank_iban_no,
+                  c.code AS comp_code, c.name AS comp_name, c.address AS comp_address,
+                  c.mobile AS comp_mobile, c.email AS comp_email
+           FROM invoices i
+           LEFT JOIN agenciers a ON a.id = i.agenciers_id
+           LEFT JOIN companiers c ON c.id = i.companier_id
+           WHERE i.id = $1
+           LIMIT 1`,
+          [id],
+        );
+        const inv = invRes.rows[0] as Record<string, unknown> | undefined;
+        const val = (v: unknown) => (v == null ? "" : String(v).trim());
+        const fmtMoney = (v: unknown) => {
+          const n = Number(v ?? 0);
+          return (Number.isFinite(n) ? n : 0).toFixed(2);
+        };
+        const invoiceNo = val(inv?.invoice_no) || String(id);
+        const safeNo = invoiceNo.replace(/[^A-Za-z0-9_-]/g, "");
+        filename = `Invoice-${safeNo || id}.pdf`;
+        const subtotalNum = invLines.reduce((sum, l) => sum + (Number(l.subTotal || 0) || 0), 0);
+        const taxNum = invLines.reduce((sum, l) => sum + (Number(l.vatAmount || 0) || 0), 0);
+        const totalNum = invLines.reduce((sum, l) => sum + (Number(l.total || 0) || 0), 0);
+        const firstVatRate = invLines.find((l) => Number(l.vatRate || 0) > 0)?.vatRate ?? "0";
+        const [logoDataUrl, signatureDataUrl] = await Promise.all([
+          loadImageDataUrl(val(inv?.ag_logo)),
+          loadImageDataUrl(val(inv?.ag_signature)),
+        ]);
+        const body = await ticketInvoicePdfBuffer({
+          companyName: val(inv?.ag_name) || "Hopline ERP",
+          companyAddress: val(inv?.ag_address),
+          companyMobile: val(inv?.ag_mobile),
+          companyEmail: val(inv?.ag_email),
+          logoDataUrl,
+          signatureDataUrl,
+          invoiceNo,
+          invoiceDate: val(inv?.issue_date_fmt),
+          customerId: val(inv?.comp_code),
+          terms: val(inv?.service),
+          billToName: val(inv?.comp_name) || val(inv?.owner_name) || "—",
+          billToAddress: val(inv?.comp_address),
+          billToMobile: val(inv?.comp_mobile),
+          billToEmail: val(inv?.comp_email),
+          route: "",
+          airline: "",
+          pnr: "",
+          flightDate: "",
+          flightTime: "",
+          currency: "EURO",
+          currencySymbol: "€",
+          lines: invLines.map((line, index) => ({
+            sl: index + 1,
+            description: line.description || val(inv?.service) || "Service",
+            qty: line.quantity || "1",
+            unitPrice: fmtMoney(line.unitPrice),
+            amount: fmtMoney(line.total || line.subTotal),
+          })),
+          subtotal: fmtMoney(subtotalNum || totalNum),
+          taxRate: fmtMoney(firstVatRate),
+          taxAmount: fmtMoney(taxNum),
+          total: fmtMoney(totalNum || subtotalNum + taxNum),
+          bank1: {
+            accountNo: val(inv?.bank_account_no) || val(inv?.ag_bank_account_no),
+            accountName: val(inv?.bank_account_name) || val(inv?.ag_bank_account_name),
+            branchName: val(inv?.bank_branch_name) || val(inv?.ag_bank_branch_name),
+            bankName: val(inv?.bank_name) || val(inv?.ag_bank_name),
+            swiftNo: val(inv?.bank_swift_no) || val(inv?.ag_bank_swift_no),
+            ibanNo: val(inv?.bank_iban_no) || val(inv?.ag_bank_iban_no),
+          },
+          bank2: {
+            accountNo: "",
+            accountName: "",
+            branchName: "",
+            bankName: "",
+            swiftNo: "",
+            ibanNo: "",
+          },
+        });
+        await writeAudit({ userId: user.id, action: "export_pdf", entityType: "reports", ip: await requestIp() });
+        return new Response(new Uint8Array(body), {
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": `attachment; filename="${filename.replace(/["\r\n]/g, "")}"`,
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            Pragma: "no-cache",
+            Expires: "0",
+          },
+        });
       }
       if (resource.table === "licenses") {
         relatedLines.push(...licensePositionExportLines(await loadLicensePositions(id)));

@@ -1,6 +1,6 @@
 "use client";
 
-import { Award, CreditCard, Eye, FileDown, FilePlus2, Pencil, ReceiptText, Trash2 } from "lucide-react";
+import { Award, Calendar, ClipboardCheck, CreditCard, Eye, FileDown, FilePlus2, Pencil, ReceiptText, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { deleteBreadFormAction } from "@/app/(workspace)/records/actions";
@@ -9,7 +9,7 @@ export type ExtraAction = {
   href: string;
   label: string;
   tone?: "view" | "edit" | "warning" | "danger";
-  icon?: "export-invoice" | "export-receipt" | "add-receipt" | "payment" | "add-license";
+  icon?: "export-invoice" | "export-receipt" | "add-receipt" | "payment" | "add-license" | "schedule" | "result";
   newTab?: boolean;
   scroll?: boolean;
 };
@@ -19,6 +19,8 @@ function ExtraActionIcon({ icon }: { icon: NonNullable<ExtraAction["icon"]> }) {
   if (icon === "export-receipt") return <ReceiptText className="h-4 w-4" />;
   if (icon === "payment") return <CreditCard className="h-4 w-4" />;
   if (icon === "add-license") return <Award className="h-4 w-4" />;
+  if (icon === "schedule") return <Calendar className="h-4 w-4" />;
+  if (icon === "result") return <ClipboardCheck className="h-4 w-4" />;
   return <FilePlus2 className="h-4 w-4" />;
 }
 
@@ -88,14 +90,6 @@ export function RowActions({
 
   return (
     <div className={icons ? "listing-row-actions" : "flex items-center gap-1"}>
-      {isTeacher
-        ? extra.map((item) => (
-          <Link key={item.label} href={item.href} className={extraClass(item.tone)}>
-            {item.label}
-          </Link>
-        ))
-        : null}
-
       {canView && !isTeacher ? (
         <Link href={`/records/${slug}/${id}`} className={viewClass} aria-label="View" title="View">
           <Eye className="h-3.5 w-3.5" />
@@ -110,26 +104,24 @@ export function RowActions({
         </Link>
       ) : null}
 
-      {!isTeacher
-        ? extra.map((item) => {
-          const iconOnly = Boolean(icons && item.icon);
-          return (
-            <Link
-              key={item.label}
-              href={item.href}
-              scroll={item.scroll}
-              target={item.newTab ? "_blank" : undefined}
-              rel={item.newTab ? "noreferrer" : undefined}
-              className={extraClass(item.tone, iconOnly)}
-              aria-label={iconOnly ? item.label : undefined}
-              title={iconOnly ? item.label : undefined}
-            >
-              {item.icon ? <ExtraActionIcon icon={item.icon} /> : null}
-              {iconOnly ? <span className="sr-only">{item.label}</span> : <span>{item.label}</span>}
-            </Link>
-          );
-        })
-        : null}
+      {extra.map((item) => {
+        const iconOnly = Boolean(icons && item.icon);
+        return (
+          <Link
+            key={item.label}
+            href={item.href}
+            scroll={item.scroll}
+            target={item.newTab ? "_blank" : undefined}
+            rel={item.newTab ? "noreferrer" : undefined}
+            className={extraClass(item.tone, iconOnly)}
+            aria-label={iconOnly ? item.label : undefined}
+            title={iconOnly ? item.label : undefined}
+          >
+            {item.icon ? <ExtraActionIcon icon={item.icon} /> : null}
+            {iconOnly ? <span className="sr-only">{item.label}</span> : <span>{item.label}</span>}
+          </Link>
+        );
+      })}
 
       {canDelete ? (
         <form action={deleteBreadFormAction} className="inline-flex">

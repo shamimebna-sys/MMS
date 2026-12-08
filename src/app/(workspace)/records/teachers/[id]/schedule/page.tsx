@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 import { saveTeacherScheduleAction } from "@/app/(workspace)/records/actions";
+import { DefaultDateTimeInput } from "@/components/records/default-date-time-input";
 import { canBrowseTable, canMutateTable } from "@/lib/auth/permissions";
 import { pool } from "@/lib/db";
 import { requireUser } from "@/server/current-user";
@@ -115,13 +116,13 @@ export default async function TeacherSchedulePage({
                 <label htmlFor="schedule-start" className="record-label">
                   Start Time <span className="record-required text-red-600 font-bold ml-0.5">*</span>
                 </label>
-                <input id="schedule-start" name="start_time" type="time" required className="control" />
+                <DefaultDateTimeInput id="schedule-start" name="start_time" type="time" required autoFill className="control" />
               </div>
               <div>
                 <label htmlFor="schedule-end" className="record-label">
                   End Time <span className="record-required text-red-600 font-bold ml-0.5">*</span>
                 </label>
-                <input id="schedule-end" name="end_time" type="time" required className="control" />
+                <DefaultDateTimeInput id="schedule-end" name="end_time" type="time" required autoFill className="control" />
               </div>
               <div>
                 <label htmlFor="schedule-day" className="record-label">

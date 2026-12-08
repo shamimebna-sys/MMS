@@ -199,7 +199,7 @@ export default async function ResourceListPage({
         saved={query.saved}
         extraFor={(id) => {
           if (bread.table === "teachers") {
-            return [{ href: `/records/teachers/${id}/schedule`, label: "Schedule" }];
+            return [{ href: `/records/teachers/${id}/schedule`, label: "Schedule", tone: "edit", icon: "schedule" }];
           }
           if (bread.table === "agents" && (canBrowseTable(user, "payments") || canMutateTable(user, "payments", "add"))) {
             return [{ href: `/records/agents/${id}/payment`, label: "Payment", tone: "warning", icon: "payment" }];
@@ -227,7 +227,7 @@ export default async function ResourceListPage({
             ];
           }
           if (bread.slug === "exams" && canBrowseTable(user, "exam_results")) {
-            return [{ href: `/records/exam-results?exam=${id}`, label: "Result" }];
+            return [{ href: `/records/exam-results?exam=${id}`, label: "Result", tone: "view", icon: "result" }];
           }
           if (bread.table === "ticket_invoices") {
             const receiptId = ticketReceiptByInvoice.get(id);
@@ -238,13 +238,23 @@ export default async function ResourceListPage({
                 : { href: `/records/ticket-invoice-money-receipts?create=1&ticket_invoice=${id}`, label: "Add Receipt", tone: "warning", icon: "add-receipt" },
             ];
           }
+          if (bread.table === "ticket_invoice_money_receipts") {
+            return [
+              { href: `/print/ticket-invoice-money-receipts/${id}`, label: "Export Receipt", tone: "warning", icon: "export-receipt", newTab: true },
+            ];
+          }
+          if (bread.table === "invoice_money_receipts") {
+            return [
+              { href: `/print/invoice-money-receipts/${id}`, label: "Export Receipt", tone: "warning", icon: "export-receipt", newTab: true },
+            ];
+          }
           if (bread.table !== "invoices") return [];
           const receiptId = receiptByInvoice.get(id);
           return [
-            { href: `/api/exports/pdf?resource=invoices&id=${id}`, label: "Export Invoice", newTab: true },
+            { href: `/print/invoices/${id}`, label: "Export Invoice", tone: "view", icon: "export-invoice", newTab: true },
             receiptId
-              ? { href: `/records/invoice-money-receipts/${receiptId}`, label: "Export Receipt", newTab: true }
-              : { href: `/records/invoice-money-receipts?create=1&invoice=${id}`, label: "Add Receipt" },
+              ? { href: `/print/invoice-money-receipts/${receiptId}`, label: "Export Receipt", tone: "warning", icon: "export-receipt", newTab: true }
+              : { href: `/records/invoice-money-receipts?create=1&invoice=${id}`, label: "Add Receipt", tone: "warning", icon: "add-receipt" },
           ];
         }}
       />

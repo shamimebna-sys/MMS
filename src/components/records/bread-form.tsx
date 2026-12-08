@@ -5,6 +5,7 @@ import { storedFiles } from "@/lib/media";
 import { BreadFormShell, type FormActionState } from "@/components/records/bread-form-shell";
 import { CreateSectionHeading } from "@/components/records/create-section";
 import { DigitPhoneInput } from "@/components/records/digit-phone-input";
+import { DefaultDateTimeInput } from "@/components/records/default-date-time-input";
 import { arrangeCandidateFields } from "@/components/records/candidate-sections";
 import { CandidateCompanyReplacementFields } from "@/components/records/candidate-company-replacement-fields";
 import { arrangeEmployeeCreateFields } from "@/components/records/employee-sections";
@@ -283,6 +284,20 @@ function RecordField({
             <input id={id} type={field.input} name={field.name} defaultValue={field.value} placeholder={field.placeholder} required={field.required} readOnly aria-readonly="true" aria-describedby={hintId} maxLength={field.maxLength} autoComplete="off" className="control employee-code-generated" />
             <span className="employee-code-mark">Auto</span>
           </div>
+        ) : field.input === "date" || field.input === "time" ? (
+          <DefaultDateTimeInput
+            id={id}
+            type={field.input}
+            name={field.name}
+            defaultValue={field.value}
+            autoFill={!isEdit && !field.value.trim()}
+            placeholder={field.placeholder}
+            required={field.required}
+            readOnly={field.readOnly}
+            aria-readonly={field.readOnly ? true : undefined}
+            aria-describedby={hintId}
+            className="control"
+          />
         ) : (
           <input id={id} type={field.input} name={field.name} defaultValue={field.value} placeholder={field.placeholder} required={field.required} readOnly={field.readOnly} aria-readonly={field.readOnly ? true : undefined} aria-describedby={hintId} maxLength={field.maxLength} autoComplete={employeeCode || field.name === "username" ? "off" : field.input === "password" ? "new-password" : undefined} className={employeeCode ? "control employee-code-auto" : "control"} />
         )

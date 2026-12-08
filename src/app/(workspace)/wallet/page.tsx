@@ -3,6 +3,7 @@ import { ExternalLink, FileText, Plus, Search, Upload } from "lucide-react";
 import { isImagePath } from "@/lib/media";
 import { saveWalletPaymentStateAction } from "@/app/(workspace)/wallet/actions";
 import { BreadFormShell } from "@/components/records/bread-form-shell";
+import { DefaultDateTimeInput } from "@/components/records/default-date-time-input";
 import { keepIdempotencyKey } from "@/lib/payment-idempotency";
 import { FormModal } from "@/components/records/form-modal";
 import { CreateSectionHeading } from "@/components/records/create-section";
@@ -114,11 +115,11 @@ export default async function WalletPage({
                 </label>
                 <label className="block">
                   <span className="record-label">Payment Date</span>
-                  <input name="payment_date" type="date" className="control" />
+                  <DefaultDateTimeInput name="payment_date" type="date" autoFill className="control" />
                 </label>
                 <label className="block">
                   <span className="record-label">Payment Time</span>
-                  <input name="payment_time" type="time" step="1" className="control" />
+                  <DefaultDateTimeInput name="payment_time" type="time" step="1" autoFill className="control" />
                 </label>
               </div>
             </section>

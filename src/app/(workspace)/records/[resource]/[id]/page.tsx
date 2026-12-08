@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AnnouncementClassGroups } from "@/components/records/announcement-class-groups";
+import { AgentPaymentLedger } from "@/components/records/agent-payment-ledger";
 import { Experiences } from "@/components/records/experiences";
 import { Educations } from "@/components/records/educations";
 import { Skills } from "@/components/records/skills";
@@ -45,6 +46,7 @@ import { loadLicensePositions } from "@/server/license-positions";
 import { loadCompanyLicensesPanelData } from "@/server/license-positions";
 import { loadInvoiceLines } from "@/server/invoice-lines";
 import { loadTicketInvoiceLines } from "@/server/ticket-invoice-lines";
+import { loadAgentPaymentLedger } from "@/server/agent-payment-ledger";
 import { readRecord, resolveResource } from "@/server/resources";
 
 export const dynamic = "force-dynamic";
@@ -137,6 +139,11 @@ export default async function RecordDetailPage({
     (canBrowseTable(user, "licenses") || canMutateTable(user, "licenses", "add") || canMutateTable(user, "licenses", "edit"))
       ? await loadCompanyLicensesPanelData(numericId)
       : null;
+  const agentVisible = bread?.table === "agents" || resource?.table === "agents";
+  const agentPaymentLedger =
+    agentVisible && (canBrowseTable(user, "payments") || canMutateTable(user, "payments", "add"))
+      ? await loadAgentPaymentLedger(user, numericId)
+      : null;
   const title = bread?.title ?? resource?.title ?? slug;
   const listSlug = bread?.slug ?? resource?.slug ?? slug;
   const isCandidate = resource?.slug === "candidates" || bread?.table === "candidates" || slug === "candidates";
@@ -173,7 +180,36 @@ export default async function RecordDetailPage({
             />
           ) : null}
           {resource ? (
-            <Link href={`/api/exports/pdf?resource=${resource.slug}&id=${numericId}`} className="listing-btn">
+            <Link
+              href={
+                resource.table === "invoices"
+                  ? `/print/invoices/${numericId}`
+                  : resource.table === "ticket_invoices"
+                    ? `/print/ticket-invoices/${numericId}`
+                    : resource.table === "invoice_money_receipts"
+                      ? `/print/invoice-money-receipts/${numericId}`
+                      : resource.table === "ticket_invoice_money_receipts"
+                        ? `/print/ticket-invoice-money-receipts/${numericId}`
+                        : `/api/exports/pdf?resource=${resource.slug}&id=${numericId}`
+              }
+              target={
+                resource.table === "invoices" ||
+                resource.table === "ticket_invoices" ||
+                resource.table === "invoice_money_receipts" ||
+                resource.table === "ticket_invoice_money_receipts"
+                  ? "_blank"
+                  : undefined
+              }
+              rel={
+                resource.table === "invoices" ||
+                resource.table === "ticket_invoices" ||
+                resource.table === "invoice_money_receipts" ||
+                resource.table === "ticket_invoice_money_receipts"
+                  ? "noreferrer"
+                  : undefined
+              }
+              className="listing-btn"
+            >
               PDF
             </Link>
           ) : null}
@@ -234,6 +270,16 @@ export default async function RecordDetailPage({
           canAddLicense={canMutateTable(user, "licenses", "add")}
           canEditLicense={canMutateTable(user, "licenses", "edit")}
           baseHref={`/records/${listSlug}/${numericId}`}
+        />
+      ) : null}
+      {agentPaymentLedger ? (
+        <AgentPaymentLedger
+          data={agentPaymentLedger}
+          canViewPayment={canBrowseTable(user, "payments")}
+          canEditPayment={canMutateTable(user, "payments", "edit")}
+          canDeletePayment={canMutateTable(user, "payments", "delete")}
+          showActions={false}
+          emptyHint="No payments recorded for this agent yet."
         />
       ) : null}
     </section>
