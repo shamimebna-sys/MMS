@@ -4,6 +4,7 @@ import {
   BookOpen,
   Copy,
   CreditCard,
+  FileCheck2,
   FileText,
   Globe,
   GraduationCap,
@@ -20,12 +21,38 @@ export type JourneyStep = {
   step: number;
   label: string;
   href: string;
+  completionKey?: keyof JourneyCompletion;
 };
 
-function StepIcon({ step, active }: { step: number; active: boolean }) {
+function StepIcon({ step, active, label }: { step: number; active: boolean; label: string }) {
   const className = active
     ? "h-[18px] w-[18px] shrink-0 text-white"
     : "h-[18px] w-[18px] shrink-0 text-slate-400 transition-colors group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300";
+
+  if (label === "Immigration Recipe") {
+    return <FileCheck2 className={className} strokeWidth={1.9} />;
+  }
+  if (label === "Visa Immigration") {
+    return <Globe className={className} strokeWidth={1.9} />;
+  }
+  if (label === "Manpower") {
+    return <GraduationCap className={className} strokeWidth={1.9} />;
+  }
+  if (label === "Flight Schedule") {
+    return <Send className={className} strokeWidth={1.9} />;
+  }
+  if (label === "ARC") {
+    return <IdCard className={className} strokeWidth={1.9} />;
+  }
+  if (label === "Labour Contract") {
+    return <FileText className={className} strokeWidth={1.9} />;
+  }
+  if (label === "Document") {
+    return <Copy className={className} strokeWidth={1.9} />;
+  }
+  if (label === "Payment") {
+    return <CreditCard className={className} strokeWidth={1.9} />;
+  }
 
   switch (step) {
     case 1:
@@ -74,7 +101,7 @@ export function CandidateJourney({
       </p>
       <ol className="space-y-1.5">
         {steps.map((item) => {
-          const visual = journeyStepVisual(item.step, step, completion);
+          const visual = journeyStepVisual(item.step, step, completion, item.completionKey);
           const active = item.step === step;
           return (
             <li key={item.step}>
@@ -89,7 +116,7 @@ export function CandidateJourney({
                     : "bg-transparent text-slate-800 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5"
                 }`}
               >
-                <StepIcon step={item.step} active={active} />
+                <StepIcon step={item.step} active={active} label={item.label} />
                 <span
                   className={`min-w-0 flex-1 truncate text-[13.5px] font-semibold ${
                     active ? "text-white" : "text-slate-800 dark:text-slate-200"

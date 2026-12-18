@@ -80,30 +80,33 @@ const BASIC_FIELDS = [
 ];
 
 export const CANDIDATE_STEPS = [
-  { step: 1, label: "Basic Info", href: (id: number) => `/records/candidates/${id}` },
-  { step: 2, label: "Passport With Stamp", href: (id: number) => `/records/candidates/${id}?stamp=Y` },
-  { step: 3, label: "Police Clearance", href: (id: number) => `/records/police-clearances?candidate=${id}` },
-  { step: 4, label: "Medical & Ministry", href: (id: number) => `/records/medicals?candidate=${id}` },
-  { step: 5, label: "Visa Immigration", href: (id: number) => `/records/visa-immigrations?candidate=${id}` },
-  { step: 6, label: "Manpower", href: (id: number) => `/records/manpower-trainings?candidate=${id}` },
-  { step: 7, label: "Flight Schedule", href: (id: number) => `/records/flight-schedules?candidate=${id}` },
-  { step: 8, label: "ARC", href: (id: number) => `/records/arcs?candidate=${id}` },
-  { step: 9, label: "Labour Contract", href: (id: number) => `/records/labour-contracts?candidate=${id}` },
-  { step: 10, label: "Document", href: (id: number) => `/records/candidate-documents?candidate=${id}&create=1` },
-  { step: 11, label: "Payment", href: (id: number) => `/records/payment-requests?candidate=${id}&create=1` },
+  { step: 1, label: "Basic Info", href: (id: number) => `/records/candidates/${id}`, completionKey: "basicInfo" as const },
+  { step: 2, label: "Passport With Stamp", href: (id: number) => `/records/candidates/${id}?stamp=Y`, completionKey: "passportStamp" as const },
+  { step: 3, label: "Police Clearance", href: (id: number) => `/records/police-clearances?candidate=${id}`, completionKey: "police" as const },
+  { step: 4, label: "Medical & Ministry", href: (id: number) => `/records/medicals?candidate=${id}`, completionKey: "medical" as const },
+  { step: 5, label: "Immigration Recipe", href: (id: number) => `/records/immigration-recipes?candidate=${id}`, completionKey: "immigrationRecipe" as const },
+  { step: 6, label: "Visa Immigration", href: (id: number) => `/records/visa-immigrations?candidate=${id}`, completionKey: "visa" as const },
+  { step: 7, label: "Manpower", href: (id: number) => `/records/manpower-trainings?candidate=${id}`, completionKey: "manpower" as const },
+  { step: 8, label: "Flight Schedule", href: (id: number) => `/records/flight-schedules?candidate=${id}`, completionKey: "flight" as const },
+  { step: 9, label: "ARC", href: (id: number) => `/records/arcs?candidate=${id}`, completionKey: "arc" as const },
+  { step: 10, label: "Labour Contract", href: (id: number) => `/records/labour-contracts?candidate=${id}`, completionKey: "labour" as const },
+  { step: 11, label: "Document", href: (id: number) => `/records/candidate-documents?candidate=${id}&create=1`, completionKey: "document" as const },
+  { step: 12, label: "Payment", href: (id: number) => `/records/payment-requests?candidate=${id}&create=1`, completionKey: "payment" as const },
 ] as const;
 
 export const CANDIDATE_STEP_BY_SLUG: Record<string, number> = {
   "police-clearances": 3,
   medicals: 4,
-  "visa-immigrations": 5,
-  "manpower-trainings": 6,
-  "flight-schedules": 7,
-  arcs: 8,
-  "labour-contracts": 9,
-  "candidate-documents": 10,
-  "payment-requests": 11,
-  payment_requests: 11,
+  "immigration-recipes": 5,
+  immigration_recipes: 5,
+  "visa-immigrations": 6,
+  "manpower-trainings": 7,
+  "flight-schedules": 8,
+  arcs: 9,
+  "labour-contracts": 10,
+  "candidate-documents": 11,
+  "payment-requests": 12,
+  payment_requests: 12,
 };
 
 function groupMark(name: string): string {
@@ -170,6 +173,13 @@ export async function loadCandidateFile(user: AccessUser, id: number): Promise<C
             EXISTS (SELECT 1 FROM labour_contracts x WHERE x.candidate_id = c.id) AS labour,
             EXISTS (SELECT 1 FROM police_clearances x WHERE x.candidate_id = c.id) AS police,
             EXISTS (SELECT 1 FROM medicals x WHERE x.candidate_id = c.id) AS medical,
+            EXISTS (
+              SELECT 1
+              FROM candidate_documents x
+              JOIN document_types dt ON dt.id = x.document_type_id
+              WHERE x.candidate_id = c.id
+                AND LOWER(btrim(COALESCE(dt.name, ''))) IN ('immigration receipt', 'immigration recipe')
+            ) AS immigration_recipe,
             EXISTS (SELECT 1 FROM visa_immigrations x WHERE x.candidate_id = c.id) AS visa,
             EXISTS (SELECT 1 FROM manpower_trainings x WHERE x.candidate_id = c.id) AS bmet,
             EXISTS (SELECT 1 FROM arcs x WHERE x.candidate_id = c.id) AS arc,
@@ -202,6 +212,7 @@ export async function loadCandidateFile(user: AccessUser, id: number): Promise<C
       { label: "CV UPLOAD", mark: yes(row.cv), href: `/records/candidate-documents?candidate=${id}&create=1` },
       { label: "LABOUR", mark: yes(row.labour), href: q("labour-contracts") },
       { label: "POLICE CLEAR. & MEDICAL", mark: yes(row.police === true || row.medical === true), href: q("police-clearances") },
+      { label: "IMMIGRATION RECIPE", mark: yes(row.immigration_recipe), href: q("immigration-recipes") },
       { label: "VISA", mark: yes(row.visa), href: q("visa-immigrations") },
       { label: "BMET TRAIN.", mark: yes(row.bmet), href: q("manpower-trainings") },
       { label: "MANPOWER", mark: yes(row.manpower), href: `/records/payment-requests?candidate=${id}&create=1&bill_type=manpower` },
@@ -212,6 +223,7 @@ export async function loadCandidateFile(user: AccessUser, id: number): Promise<C
       stamp: row.stamp,
       police: row.police,
       medical: row.medical,
+      immigrationRecipe: row.immigration_recipe,
       visa: row.visa,
       manpowerTraining: row.bmet,
       flight: row.flight,

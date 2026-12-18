@@ -8,20 +8,61 @@
   color: #172033;
 }
 
-.colCandidate { width: 168px; }
-.colPassport { width: 74px; }
-.colStatus { width: 64px; }
-.colAgent { width: 90px; }
-.colGroup { width: 70px; }
-.colAgency { width: 74px; }
-.colCompany { width: 82px; }
-.colLicense { width: 86px; }
-.colCompanyStatus { width: 74px; }
-.colArc { width: 64px; }
-.colVisa { width: 58px; }
-.colLabour { width: 70px; }
-.colLive { width: 82px; }
-.colPayment { width: 58px; }
+.colCandidate {
+  width: 168px;
+}
+
+.colPassport {
+  width: 74px;
+}
+
+.colStatus {
+  width: 64px;
+}
+
+.colAgent {
+  width: 90px;
+}
+
+.colGroup {
+  width: 70px;
+}
+
+.colAgency {
+  width: 74px;
+}
+
+.colCompany {
+  width: 82px;
+}
+
+.colLicense {
+  width: 86px;
+}
+
+.colCompanyStatus {
+  width: 74px;
+}
+
+.colArc {
+  width: 64px;
+}
+
+.colVisa {
+  width: 58px;
+}
+
+.colLabour {
+  width: 70px;
+}
+
+.colLive {
+  width: 82px;
+}
+
+.colPayment {
+  width: 86px;
+}
 
 .table:global(.listing-table) thead th {
   height: auto;
@@ -421,4 +462,103 @@
   :global(.dark) .table:global(.listing-table) thead th {
     position: static;
   }
+}
+
+/* Labour expiry row highlights. Placed last so they win over default and sticky cell backgrounds. */
+.table:global(.listing-table) tbody tr.rowExpired td {
+  background: #fee2e2;
+  color: #0f172a;
+}
+
+.table:global(.listing-table) tbody tr.rowExpired:hover td {
+  background: #fecaca;
+  color: #0f172a;
+}
+
+.table:global(.listing-table) tbody tr.rowWithin15 td {
+  background: #ffedd5;
+  color: #0f172a;
+}
+
+.table:global(.listing-table) tbody tr.rowWithin15:hover td {
+  background: #fed7aa;
+  color: #0f172a;
+}
+
+.table:global(.listing-table) tbody tr.rowWithin30 td {
+  background: #fef3c7;
+  color: #0f172a;
+}
+
+.table:global(.listing-table) tbody tr.rowWithin30:hover td {
+  background: #fde68a;
+  color: #0f172a;
+}
+
+.table:global(.listing-table) tbody tr.rowWithin60 td {
+  background: #e0f2fe;
+  color: #0f172a;
+}
+
+.table:global(.listing-table) tbody tr.rowWithin60:hover td {
+  background: #bae6fd;
+  color: #0f172a;
+}
+
+.table:global(.listing-table) tbody tr:is(.rowExpired, .rowWithin15, .rowWithin30, .rowWithin60) .metaItem {
+  color: #334155;
+}
+
+.table:global(.listing-table) tbody tr:is(.rowExpired, .rowWithin15, .rowWithin30, .rowWithin60) .metaIcon,
+.table:global(.listing-table) tbody tr:is(.rowExpired, .rowWithin15, .rowWithin30, .rowWithin60) .missing {
+  color: #475569;
+}
+
+:global(.dark) .table:global(.listing-table) tbody tr.rowExpired td {
+  background: rgba(153, 27, 27, 0.34);
+  color: #f8fafc;
+}
+
+:global(.dark) .table:global(.listing-table) tbody tr.rowExpired:hover td {
+  background: rgba(153, 27, 27, 0.48);
+  color: #f8fafc;
+}
+
+:global(.dark) .table:global(.listing-table) tbody tr.rowWithin15 td {
+  background: rgba(154, 52, 18, 0.34);
+  color: #f8fafc;
+}
+
+:global(.dark) .table:global(.listing-table) tbody tr.rowWithin15:hover td {
+  background: rgba(154, 52, 18, 0.48);
+  color: #f8fafc;
+}
+
+:global(.dark) .table:global(.listing-table) tbody tr.rowWithin30 td {
+  background: rgba(146, 64, 14, 0.32);
+  color: #f8fafc;
+}
+
+:global(.dark) .table:global(.listing-table) tbody tr.rowWithin30:hover td {
+  background: rgba(146, 64, 14, 0.46);
+  color: #f8fafc;
+}
+
+:global(.dark) .table:global(.listing-table) tbody tr.rowWithin60 td {
+  background: rgba(7, 89, 133, 0.32);
+  color: #f8fafc;
+}
+
+:global(.dark) .table:global(.listing-table) tbody tr.rowWithin60:hover td {
+  background: rgba(7, 89, 133, 0.46);
+  color: #f8fafc;
+}
+
+:global(.dark) .table:global(.listing-table) tbody tr:is(.rowExpired, .rowWithin15, .rowWithin30, .rowWithin60) .metaItem {
+  color: #e2e8f0;
+}
+
+:global(.dark) .table:global(.listing-table) tbody tr:is(.rowExpired, .rowWithin15, .rowWithin30, .rowWithin60) .metaIcon,
+:global(.dark) .table:global(.listing-table) tbody tr:is(.rowExpired, .rowWithin15, .rowWithin30, .rowWithin60) .missing {
+  color: #cbd5e1;
 }

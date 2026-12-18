@@ -1,5 +1,7 @@
 import type { AccessUser } from "@/lib/auth/permissions";
+import { canViewAgentWiseCandidates, resolveEffectiveAgentFilter } from "@/lib/candidate-agent-scope";
 import { LIVE_STATUS_CASE } from "@/lib/candidate-live-status";
+import { CANDIDATE_BOARD_ORDER_BY } from "@/lib/labour-expiry";
 import { pool } from "@/lib/db";
 import { assertCanRead, candidateFilterSql, getResource } from "@/server/resources";
 
@@ -53,7 +55,7 @@ function whereFor(filters: CandidateFilters, user: AccessUser): { sql: string; p
   const clauses = [`c.id IN (SELECT id FROM candidates WHERE ${scoped})`];
   const agencyPanel = user.roleName === "Agency" || user.roleName === "Agencier";
   const groupId = agencyPanel ? null : numericId(filters.group);
-  const agentId = agencyPanel ? null : numericId(filters.agent);
+  const agentId = numericId(resolveEffectiveAgentFilter(user, filters.agent));
   const agencyId = numericId(filters.agency);
   const companyId = numericId(filters.company);
   const positionId = numericId(filters.position);
@@ -107,9 +109,14 @@ const SELECT_LIST = `
   COALESCE(pos.title, NULLIF(btrim(c.position), ''), '') AS license_position,
   COALESCE((SELECT arc_number FROM arcs WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1), '') AS arc_no,
   COALESCE((SELECT visa_mp_no FROM visa_immigrations WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1), '') AS visa_mp,
-  COALESCE((SELECT to_char(expire_date, 'YYYY-MM-DD') FROM labour_contracts WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1), '') AS labour_expire,
+  COALESCE(to_char(latest_lc.expire_date, 'YYYY-MM-DD'), '') AS labour_expire,
   ${LIVE_STATUS_CASE} AS live_status,
-  CASE WHEN EXISTS (SELECT 1 FROM payments p WHERE p.candidate_id = c.id AND btrim(COALESCE(p.status, '')) = 'A') THEN 'Done' ELSE '' END AS payment_label,
+  CASE
+    WHEN EXISTS (SELECT 1 FROM flight_schedules f WHERE f.candidate_id = c.id) THEN
+      CASE WHEN EXISTS (SELECT 1 FROM payments p WHERE p.candidate_id = c.id AND btrim(COALESCE(p.status, '')) = 'A') THEN 'Done' ELSE 'Pending' END
+    WHEN EXISTS (SELECT 1 FROM visa_immigrations v WHERE v.candidate_id = c.id) THEN 'Visa Updated'
+    ELSE 'Under Process'
+  END AS payment_label,
   COALESCE(NULLIF(btrim(c.half_photo_file_path), ''), NULLIF(btrim(c.full_photo_file_path), ''), '') AS photo
 `;
 
@@ -120,6 +127,13 @@ const FROM = `
   LEFT JOIN agenciers ag ON ag.id = c.agencier_id
   LEFT JOIN companiers co ON co.id = c.companier_id
   LEFT JOIN positions pos ON pos.id = c.position_id
+  LEFT JOIN LATERAL (
+    SELECT lc.expire_date
+    FROM labour_contracts lc
+    WHERE lc.candidate_id = c.id
+    ORDER BY lc.id DESC
+    LIMIT 1
+  ) latest_lc ON true
 `;
 
 function mapRow(row: Record<string, unknown>): CandidateRow {
@@ -157,12 +171,15 @@ export async function listCandidateBoard(user: AccessUser, filters: CandidateFil
   assertCanRead(user, resource);
   const page = Number.isFinite(filters.page) && filters.page > 0 ? Math.floor(filters.page) : 1;
   const where = whereFor(filters, user);
+  const agencyPanel = user.roleName === "Agency" || user.roleName === "Agencier";
+  const selectedGroupId = agencyPanel ? null : numericId(filters.group);
+  const canSwitchAgents = canViewAgentWiseCandidates(user);
   const scopeParams: unknown[] = [];
   const scoped = candidateFilterSql(user, scopeParams);
-  const [countResult, rowsResult, groups, agents, agencies, companies, positions] = await Promise.all([
+  const [countResult, rowsResult, groups, agents, agencies, companies, positions, selectedGroupRes] = await Promise.all([
     pool.query(`SELECT COUNT(*)::int AS count FROM candidates c WHERE ${where.sql}`, where.params),
     pool.query(
-      `SELECT ${SELECT_LIST} ${FROM} WHERE ${where.sql} ORDER BY COALESCE(c.updated_at, c.created_at) DESC NULLS LAST, c.id DESC LIMIT ${CANDIDATE_PAGE_SIZE} OFFSET ${(page - 1) * CANDIDATE_PAGE_SIZE}`,
+      `SELECT ${SELECT_LIST} ${FROM} WHERE ${where.sql} ORDER BY ${CANDIDATE_BOARD_ORDER_BY} LIMIT ${CANDIDATE_PAGE_SIZE} OFFSET ${(page - 1) * CANDIDATE_PAGE_SIZE}`,
       where.params,
     ),
     options(
@@ -173,14 +190,16 @@ export async function listCandidateBoard(user: AccessUser, filters: CandidateFil
        LIMIT 500`,
       scopeParams,
     ),
-    options(
-      `SELECT id, trim(both ' ' FROM concat_ws(' ', NULLIF('(' || code || ')', '()'), name)) AS label
-       FROM agents
-       WHERE deleted_at IS NULL AND id IN (SELECT agent_id FROM candidates WHERE ${scoped} AND agent_id IS NOT NULL)
-       ORDER BY name NULLS LAST
-       LIMIT 500`,
-      scopeParams,
-    ),
+    canSwitchAgents
+      ? options(
+          `SELECT id, trim(both ' ' FROM concat_ws(' ', NULLIF('(' || code || ')', '()'), name)) AS label
+           FROM agents
+           WHERE deleted_at IS NULL AND id IN (SELECT agent_id FROM candidates WHERE ${scoped} AND agent_id IS NOT NULL)
+           ORDER BY name NULLS LAST
+           LIMIT 500`,
+          scopeParams,
+        )
+      : Promise.resolve([]),
     options(
       `SELECT id, COALESCE(name, code, '') AS label
        FROM agenciers
@@ -204,13 +223,29 @@ export async function listCandidateBoard(user: AccessUser, filters: CandidateFil
        LIMIT 500`,
       scopeParams,
     ),
+    selectedGroupId != null
+      ? pool.query<{ id: number; label: string }>(
+        `SELECT id, trim(both ' ' FROM concat_ws(' ', NULLIF('(' || code || ')', '()'), name)) AS label
+           FROM class_groups
+           WHERE id = $1
+           LIMIT 1`,
+        [selectedGroupId],
+      )
+      : Promise.resolve(null),
   ]);
+  const selectedGroupRow = selectedGroupRes?.rows[0] ?? null;
+  const activeGroupLabel = selectedGroupRow?.label?.trim() || null;
+  const groupOptions =
+    selectedGroupRow && !groups.some((g) => g.id === String(selectedGroupRow.id))
+      ? [{ id: String(selectedGroupRow.id), label: selectedGroupRow.label }, ...groups]
+      : groups;
   const total = Number(countResult.rows[0]?.count ?? 0);
   return {
     rows: rowsResult.rows.map((row) => mapRow(row as Record<string, unknown>)),
     page,
     total,
     pageSize: CANDIDATE_PAGE_SIZE,
-    options: { groups, agents, agencies, companies, positions },
+    activeGroupLabel,
+    options: { groups: groupOptions, agents, agencies, companies, positions },
   };
 }

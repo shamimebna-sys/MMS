@@ -204,13 +204,31 @@ async function scopedCandidateMetrics(
            )
            FROM (
              SELECT
-               COALESCE(f.airlinece_name, 'Flight') AS title,
-               concat_ws(' ', to_char(f.flight_date, 'YYYY-MM-DD'), NULLIF(f.flight_time, '')) AS when_label,
+               COALESCE(NULLIF(btrim(f.airlinece_name), ''), 'Flight') AS title,
+               concat_ws(' ', to_char(f.flight_date, 'YYYY-MM-DD'), NULLIF(btrim(f.flight_time), '')) AS when_label,
                COALESCE(c.name, '') AS detail,
-               row_number() OVER (ORDER BY f.flight_date NULLS LAST) AS ordinal
+               row_number() OVER (
+                 ORDER BY
+                   CASE
+                     WHEN f.flight_date IS NULL THEN 2
+                     WHEN f.flight_date = CURRENT_DATE
+                       AND btrim(COALESCE(f.flight_time, '')) ~ '^((([01]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?)|((0?[1-9]|1[0-2]):[0-5][0-9](:[0-5][0-9])?\s*[APap][Mm]))$'
+                       AND btrim(COALESCE(f.flight_time, ''))::time < LOCALTIME
+                     THEN 1
+                     ELSE 0
+                   END ASC,
+                   f.flight_date ASC NULLS LAST,
+                   CASE
+                     WHEN btrim(COALESCE(f.flight_time, '')) ~ '^((([01]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?)|((0?[1-9]|1[0-2]):[0-5][0-9](:[0-5][0-9])?\s*[APap][Mm]))$'
+                     THEN btrim(COALESCE(f.flight_time, ''))::time
+                     ELSE NULL
+                   END ASC NULLS LAST,
+                   f.id ASC
+               ) AS ordinal
              FROM flight_schedules f
              JOIN scoped c ON c.id = f.candidate_id
-             WHERE f.flight_date IS NULL OR f.flight_date >= CURRENT_DATE
+             WHERE f.flight_date >= CURRENT_DATE
+                OR (f.flight_date IS NULL AND NULLIF(btrim(COALESCE(f.airlinece_name, '')), '') IS NOT NULL)
              ORDER BY ordinal
              LIMIT 8
            ) f

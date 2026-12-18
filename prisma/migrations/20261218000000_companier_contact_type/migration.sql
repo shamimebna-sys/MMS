@@ -1,0 +1,2 @@
+ALTER TABLE "companiers"
+ADD COLUMN IF NOT EXISTS "contact_type" VARCHAR(100);

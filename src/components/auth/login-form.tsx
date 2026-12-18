@@ -89,12 +89,18 @@ export function LoginForm() {
             </Button>
           </form>
 
-          <div className="mt-4 border-t border-border pt-4 text-center">
+          <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-4 text-center">
             <Link
               href="/forgot-password"
               className="text-[12.5px] font-medium text-accent hover:underline"
             >
               Forgot password?
+            </Link>
+            <Link
+              href="/register"
+              className="text-[12.5px] font-medium text-accent hover:underline"
+            >
+              Registration
             </Link>
           </div>
         </div>

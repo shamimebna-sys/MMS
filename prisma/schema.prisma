@@ -380,6 +380,11 @@ model Companier {
   ownerName String? @map("owner_name") @db.VarChar(255)
   ownerMobile String? @map("owner_mobile") @db.VarChar(255)
   ownerEmail String? @map("owner_email") @db.VarChar(255)
+  contactType String? @map("contact_type") @db.VarChar(100)
+  idNo String? @map("id_no") @db.VarChar(100)
+  idFilePath String? @map("id_file_path") @db.Text
+  employerLiabilityExpireDate DateTime? @map("employer_liability_expire_date") @db.Date
+  employerLiabilityFilePath String? @map("employer_liability_file_path") @db.Text
   createdAt DateTime? @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime? @map("updated_at") @db.Timestamptz(6)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
@@ -826,6 +831,7 @@ model LanguageList {
 model License {
   id Int @id @default(autoincrement())
   licenseNo String @map("license_no") @db.VarChar(255)
+  ame String? @db.VarChar(255)
   status String? @db.Char(5)
   createdAt DateTime? @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime? @map("updated_at") @db.Timestamptz(6)

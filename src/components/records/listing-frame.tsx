@@ -62,11 +62,13 @@ export function ListingPager({
   pages,
   previousHref,
   nextHref,
+  jump,
 }: {
   page: number;
   pages?: number | null;
   previousHref?: string | null;
   nextHref?: string | null;
+  jump?: ReactNode;
 }) {
   const known = pages != null && pages > 0;
   return (
@@ -84,6 +86,7 @@ export function ListingPager({
             Next
           </Link>
         ) : null}
+        {jump}
       </div>
     </>
   );

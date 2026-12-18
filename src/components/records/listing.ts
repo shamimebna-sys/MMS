@@ -148,3 +148,33 @@ export function columnHeading(column: string): string {
   if (column === column.toLowerCase() && /[_-]/.test(column)) return column.replace(/[_-]+/g, " ");
   return column;
 }
+
+/** Parses a direct page jump input and clamps it safely to [1, totalPages]. */
+export function clampPageNumber(raw: string, totalPages: number): number | null {
+  if (!Number.isFinite(totalPages) || totalPages < 1) return null;
+  const trimmed = raw.trim();
+  if (!/^-?\d+$/.test(trimmed)) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isFinite(parsed)) return null;
+  const maxPage = Math.floor(totalPages);
+  if (parsed < 1) return 1;
+  if (parsed > maxPage) return maxPage;
+  return parsed;
+}
+
+/** Builds a target listing URL preserving active query parameters and setting page cleanly. */
+export function buildPageJumpHref(
+  basePath: string,
+  preservedParams: Record<string, string | undefined>,
+  targetPage: number,
+): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(preservedParams)) {
+    if (!value) continue;
+    if (key === "page") continue;
+    params.set(key, value);
+  }
+  if (targetPage > 1) params.set("page", String(targetPage));
+  const text = params.toString();
+  return text ? `${basePath}?${text}` : basePath;
+}

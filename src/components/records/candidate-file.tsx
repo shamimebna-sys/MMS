@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Check, X } from "lucide-react";
+import { Check, FileDown, X } from "lucide-react";
 import { CandidateJourney } from "@/components/records/candidate-journey";
 import { Portrait } from "@/components/media/portrait";
 import { CANDIDATE_STEPS, type CandidateFile as CandidateFileData } from "@/server/candidate-file";
@@ -36,6 +36,7 @@ export function CandidateFile({ file, step, children }: { file: CandidateFileDat
         step: item.step,
         label: item.label,
         href: item.href(file.id),
+        completionKey: item.completionKey,
       }))}
     />
   );
@@ -58,20 +59,32 @@ export function CandidateFile({ file, step, children }: { file: CandidateFileDat
             </div>
           </div>
 
-          <dl className="grid w-full grid-cols-2 overflow-hidden rounded-xl border border-[var(--rc-line)] bg-[var(--rc-soft)] md:w-auto md:min-w-[22rem]">
-            <div className="min-w-0 px-3.5 py-2.5 sm:px-4">
-              <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--rc-muted)]">Candidate ID</dt>
-              <dd className="mt-1 truncate font-mono text-[13px] font-semibold tracking-tight text-[var(--rc-heading)]" title={String(code)}>
-                {code}
-              </dd>
-            </div>
-            <div className="min-w-0 border-l border-[var(--rc-line)] px-3.5 py-2.5 sm:px-4">
-              <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--rc-muted)]">Agency</dt>
-              <dd className="mt-1 truncate text-[13px] font-semibold text-[var(--rc-heading)]" title={agency}>
-                {agency}
-              </dd>
-            </div>
-          </dl>
+          <div className="flex w-full flex-col gap-2.5 sm:flex-row sm:items-center md:w-auto">
+            <dl className="grid w-full grid-cols-2 overflow-hidden rounded-xl border border-[var(--rc-line)] bg-[var(--rc-soft)] md:w-auto md:min-w-[22rem]">
+              <div className="min-w-0 px-3.5 py-2.5 sm:px-4">
+                <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--rc-muted)]">Candidate ID</dt>
+                <dd className="mt-1 truncate font-mono text-[13px] font-semibold tracking-tight text-[var(--rc-heading)]" title={String(code)}>
+                  {code}
+                </dd>
+              </div>
+              <div className="min-w-0 border-l border-[var(--rc-line)] px-3.5 py-2.5 sm:px-4">
+                <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--rc-muted)]">Agency</dt>
+                <dd className="mt-1 truncate text-[13px] font-semibold text-[var(--rc-heading)]" title={agency}>
+                  {agency}
+                </dd>
+              </div>
+            </dl>
+            <a
+              href={`/api/exports/pdf?kind=candidate-cv&candidateId=${file.id}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open candidate CV PDF in a new tab"
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--rc-line)] bg-white px-4 text-[13px] font-semibold text-[#102033] shadow-xs transition hover:border-[#102033] hover:bg-slate-50 [.dark_&]:bg-[var(--rc-soft)] [.dark_&]:text-[var(--rc-heading)]"
+            >
+              <FileDown className="h-4 w-4 text-[#C5A059]" aria-hidden />
+              <span>CV PDF</span>
+            </a>
+          </div>
         </div>
 
         <div className="border-t border-[var(--rc-line)] px-5 py-4 md:px-7 md:py-5">

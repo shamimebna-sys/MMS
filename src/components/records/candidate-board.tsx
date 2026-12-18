@@ -1,11 +1,14 @@
 import { Mail, Phone, Plus, Search, type LucideIcon } from "lucide-react";
 import Link from "next/link";
+import { AgentPdfControl } from "@/components/records/agent-pdf-control";
 import { RoleSelect } from "@/components/records/role-select";
 import type { CandidateFilters, CandidateRow, FilterOption } from "@/server/candidate-board";
 import { CANDIDATE_PAGE_SIZE } from "@/server/candidate-board";
 import { Portrait } from "@/components/media/portrait";
 import { addLabel, listingCountLabel, listingDescription, statusTone, type StatusTone } from "@/components/records/listing";
 import { ListingPager, ListingShell, savedNotice } from "@/components/records/listing-frame";
+import { PageJump } from "@/components/records/page-jump";
+import { labourExpiryTier, type LabourExpiryTier } from "@/lib/labour-expiry";
 import { statusLabel } from "@/lib/utils";
 import styles from "./candidate-board.module.css";
 
@@ -93,6 +96,13 @@ const BADGE_TONE: Record<StatusTone, string> = {
   neutral: styles.neutral,
 };
 
+const ROW_TIER_CLASS: Record<Exclude<LabourExpiryTier, null>, string> = {
+  expired: styles.rowExpired,
+  within15: styles.rowWithin15,
+  within30: styles.rowWithin30,
+  within60: styles.rowWithin60,
+};
+
 function CellValue({ value, mono = false, lines = 1 }: { value: string; mono?: boolean; lines?: 1 | 2 }) {
   const text = value.trim();
   if (!text) return <span className={styles.missing}>—</span>;
@@ -117,6 +127,38 @@ function BoardBadge({ value, live = false }: { value: string; live?: boolean }) 
       <span className={styles.badgeLabel}>{text}</span>
     </span>
   );
+}
+
+const PAYMENT_BADGE = "inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold leading-4";
+
+function PaymentCell({ state, candidateId }: { state: string; candidateId: number }) {
+  if (state === "Pending") {
+    return (
+      <Link
+        href={`/records/payment-requests?candidate=${candidateId}&create=1`}
+        title="Open payment for this candidate"
+        className={`${PAYMENT_BADGE} border border-white/90 bg-[#B91C1C] !text-white font-semibold shadow-sm transition-colors hover:bg-red-800 hover:!text-white hover:no-underline`}
+      >
+        Pending
+      </Link>
+    );
+  }
+  if (state === "Under Process") {
+    return <span className={`${PAYMENT_BADGE} border border-amber-200 bg-amber-50 text-amber-700`}>Under Process</span>;
+  }
+  if (state === "Done") {
+    return (
+      <span
+        className={`${PAYMENT_BADGE} border border-emerald-200 bg-emerald-50 !text-emerald-800 transition-colors hover:bg-emerald-100 hover:!text-emerald-950 dark:border-emerald-700 dark:bg-emerald-900 dark:!text-emerald-50 dark:hover:bg-emerald-800 dark:hover:!text-white`}
+      >
+        Done
+      </span>
+    );
+  }
+  if (state === "Visa Updated") {
+    return <span className={`${PAYMENT_BADGE} border border-sky-200 bg-sky-50 text-sky-700`}>Visa Updated</span>;
+  }
+  return <BoardBadge value={state || "—"} />;
 }
 
 function ContactLine({
@@ -147,7 +189,10 @@ export function CandidateBoard({
   filters,
   canCreate,
   options,
+  activeGroupLabel = null,
   showGroupAndAgent = true,
+  canSwitchAgents = false,
+  canViewOwnAgentPdf = false,
   saved,
 }: {
   rows: CandidateRow[];
@@ -164,7 +209,10 @@ export function CandidateBoard({
     companies: FilterOption[];
     positions: FilterOption[];
   };
+  activeGroupLabel?: string | null;
   showGroupAndAgent?: boolean;
+  canSwitchAgents?: boolean;
+  canViewOwnAgentPdf?: boolean;
   saved?: string;
 }) {
   const from = total === 0 ? 0 : (page - 1) * CANDIDATE_PAGE_SIZE + 1;
@@ -186,7 +234,40 @@ export function CandidateBoard({
       title="Candidates"
       description={listingDescription("candidates", "Candidates")}
       count={listingCountLabel("Candidates", from, to, total)}
-      notice={notice ? <p className="record-success" role="status">{notice}</p> : null}
+      notice={
+        notice || activeGroupLabel || (canSwitchAgents && options.agents.length > 0) || (!canSwitchAgents && canViewOwnAgentPdf) ? (
+          <div className="flex flex-col gap-2">
+            {notice ? <p className="record-success" role="status">{notice}</p> : null}
+            {(canSwitchAgents && options.agents.length > 0) || (!canSwitchAgents && canViewOwnAgentPdf) ? (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <AgentPdfControl
+                  agents={canSwitchAgents ? options.agents : []}
+                  initialAgentId={canSwitchAgents ? filters.agent : ""}
+                  canSwitchAgents={canSwitchAgents}
+                  canViewOwnPdf={canViewOwnAgentPdf}
+                />
+              </div>
+            ) : null}
+            {activeGroupLabel ? (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-[13px] text-slate-700"
+              >
+                <span>
+                  Filtered by Job Post:{" "}
+                  <strong className="font-semibold text-slate-900">{activeGroupLabel}</strong>{" "}
+                  <span className="text-slate-500">
+                    ({total} {total === 1 ? "applicant" : "applicants"})
+                  </span>
+                </span>
+                <Link href="/records/candidates" className="listing-clear">
+                  Clear filter
+                </Link>
+              </div>
+            ) : null}
+          </div>
+        ) : null
+      }
       action={
         canCreate ? (
           <Link href={`/records/candidates${queryString(filters, page)}${queryString(filters, page) ? "&" : "?"}create=1`} scroll={false} className="listing-cta">
@@ -221,7 +302,7 @@ export function CandidateBoard({
           {showGroupAndAgent ? (
             <SelectFilter name="group" label="All Groups" value={filters.group} options={options.groups} />
           ) : null}
-          {showGroupAndAgent ? (
+          {canSwitchAgents ? (
             <SelectFilter name="agent" label="All Agents" value={filters.agent} options={options.agents} />
           ) : null}
           <SelectFilter name="agency" label="All Agencies" value={filters.agency} options={options.agencies} />
@@ -248,6 +329,22 @@ export function CandidateBoard({
           pages={pages}
           previousHref={page > 1 ? `/records/candidates${queryString(filters, page - 1)}` : null}
           nextHref={page < pages ? `/records/candidates${queryString(filters, page + 1)}` : null}
+          jump={
+            <PageJump
+              page={page}
+              pages={pages}
+              basePath="/records/candidates"
+              preservedParams={{
+                q: filters.q || undefined,
+                field: filters.field && filters.field !== "name" ? filters.field : undefined,
+                group: filters.group || undefined,
+                agent: filters.agent || undefined,
+                agency: filters.agency || undefined,
+                company: filters.company || undefined,
+                position: filters.position || undefined,
+              }}
+            />
+          }
         />
       }
     >
@@ -280,8 +377,9 @@ export function CandidateBoard({
           {rows.map((row) => {
             const code = row.code.trim();
             const displayName = code ? `(${code}) ${row.name || "—"}` : row.name || "—";
+            const tier = labourExpiryTier(row.labourExpire);
             return (
-              <tr key={row.id}>
+              <tr key={row.id} className={tier ? ROW_TIER_CLASS[tier] : undefined}>
                 <td className={styles.candidate}>
                   <div className={styles.profile}>
                     <Portrait path={row.photo} name={row.name} className={styles.avatar} />
@@ -335,7 +433,7 @@ export function CandidateBoard({
                 <BoardBadge value={row.liveStatus || "—"} live />
               </td>
               <td>
-                <BoardBadge value={row.paymentLabel || "—"} />
+                <PaymentCell state={row.paymentLabel} candidateId={row.id} />
               </td>
             </tr>
             );

@@ -684,4 +684,24 @@ describe("dashboard metric read path (unit, mocks only)", () => {
     expect(sqlMatching("AS balance")?.sql).toBe(GLOBAL_BALANCE);
     expect(sqlMatching("AS balance")?.sql).not.toContain("candidates");
   });
+
+  it("orders upcoming flights by closest date and time first and scopes agent flights to that agent only", async () => {
+    await loadDashboard(user({ roleName: "owner" }));
+    const ownerScoped = sqlMatching("WITH scoped AS MATERIALIZED");
+    expect(ownerScoped?.params).toEqual([]);
+    expect(ownerScoped?.sql).toContain("f.flight_date ASC NULLS LAST");
+    expect(ownerScoped?.sql).toContain("::time < LOCALTIME");
+    expect(ownerScoped?.sql).toContain("f.id ASC");
+
+    harness.state.queries = [];
+    harness.state.clients = 0;
+    harness.state.releases = [];
+    harness.state.dead = new Set();
+    await loadDashboard(user({ roleName: "Agent", agentId: 42 }));
+    const agentScoped = sqlMatching("WITH scoped AS MATERIALIZED");
+    expect(agentScoped?.params).toEqual([42]);
+    expect(agentScoped?.sql).toContain(`"deleted_at" IS NULL AND "agent_id" = $1`);
+    expect(agentScoped?.sql).toContain("JOIN scoped c ON c.id = f.candidate_id");
+    expect(agentScoped?.sql).toContain("f.flight_date ASC NULLS LAST");
+  });
 });

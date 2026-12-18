@@ -8,6 +8,8 @@ import { canOperateClassSchedule } from "@/lib/class-schedules";
 import { canOperateEuroToBdtRate } from "@/lib/euro-to-bdt-rates";
 import { canOperateCurrency } from "@/lib/currencies";
 import { canOperateTicketInvoiceMoneyReceipt } from "@/lib/ticket-invoice-money-receipts";
+import { canAccessAgentCandidatePdf, canViewAgentWiseCandidates, resolveEffectiveAgentFilter } from "@/lib/candidate-agent-scope";
+import { canManageNotificationChannels } from "@/lib/notification-channels";
 import { canBrowseTable, canMutateTable, hasFullAccess, hasGrant } from "@/lib/auth/permissions";
 import { pool } from "@/lib/db";
 import { BreadTable } from "@/components/records/bread-table";
@@ -16,18 +18,26 @@ import { ListingPager, ListingShell, savedNotice, StatusPill } from "@/component
 import { addLabel, columnHeading, isStatusColumn, listingDescription } from "@/components/records/listing";
 import { CandidateFile } from "@/components/records/candidate-file";
 import { CandidateBoard } from "@/components/records/candidate-board";
+import { NotificationChannelsPanel } from "@/components/records/notification-channels-panel";
 import { RowActions } from "@/components/records/row-actions";
 import { displayValue } from "@/lib/utils";
 import { breadPageSize, listBread } from "@/server/browse";
 import { listCandidateBoard } from "@/server/candidate-board";
 import { CANDIDATE_STEP_BY_SLUG, loadCandidateFile } from "@/server/candidate-file";
 import { requireUser } from "@/server/current-user";
+import {
+  loadEffectiveEmailConfig,
+  loadEffectiveSmsConfig,
+  loadRecentNotificationDeliveries,
+  toMaskedEmailConfig,
+  toMaskedSmsConfig,
+} from "@/server/notification-config";
 import { listRecords, PAGE_SIZE, resolveResource } from "@/server/resources";
 import { queueExportAction } from "@/app/(workspace)/records/actions";
 
 export const dynamic = "force-dynamic";
 
-const LIST_QUERY = ["q", "page", "size", "field", "group", "agent", "agency", "company", "position", "candidate", "exam"] as const;
+const LIST_QUERY = ["q", "page", "size", "field", "group", "class_group_id", "agent", "agent_id", "agency", "company", "position", "candidate", "exam"] as const;
 
 function closeHref(slug: string, query: Record<string, string | undefined>): string {
   const params = new URLSearchParams();
@@ -73,18 +83,19 @@ export default async function ResourceListPage({
   searchParams,
 }: {
   params: Promise<{ resource: string }>;
-  searchParams: Promise<{ q?: string; page?: string; size?: string; field?: string; group?: string; agent?: string; agency?: string; company?: string; position?: string; candidate?: string; exam?: string; create?: string; edit?: string; error?: string; saved?: string; invoice?: string; ticket_invoice?: string; idempotency_key?: string; add_license?: string; edit_license?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; size?: string; field?: string; group?: string; class_group_id?: string; agent?: string; agent_id?: string; agency?: string; company?: string; position?: string; candidate?: string; exam?: string; create?: string; edit?: string; error?: string; saved?: string; invoice?: string; ticket_invoice?: string; idempotency_key?: string; add_license?: string; edit_license?: string }>;
 }) {
   const { resource: slug } = await params;
   const query = await searchParams;
   const resource = resolveResource(slug);
   const user = await requireUser();
   if (resource?.slug === "candidates") {
+    const canSwitchAgents = canViewAgentWiseCandidates(user);
     const filters = {
       q: query.q ?? "",
       field: query.field ?? "name",
-      group: query.group ?? "",
-      agent: query.agent ?? "",
+      group: query.group || query.class_group_id || "",
+      agent: resolveEffectiveAgentFilter(user, query.agent || query.agent_id || ""),
       agency: query.agency ?? "",
       company: query.company ?? "",
       position: query.position ?? "",
@@ -117,7 +128,10 @@ export default async function ResourceListPage({
           canEdit={canMutateTable(user, resource.table, "edit")}
           canDelete={canMutateTable(user, resource.table, "delete")}
           options={board.options}
+          activeGroupLabel={board.activeGroupLabel}
           showGroupAndAgent={user.roleName !== "Agency" && user.roleName !== "Agencier"}
+          canSwitchAgents={canSwitchAgents}
+          canViewOwnAgentPdf={canAccessAgentCandidatePdf(user)}
           saved={query.saved}
         />
         {formOverlay("candidates", query, closeHref("candidates", query))}
@@ -147,6 +161,29 @@ export default async function ResourceListPage({
     denied = true;
   }
   if (denied) {
+    if (slug === "settings" && canManageNotificationChannels(user)) {
+      const [emailCfg, smsCfg, logs] = await Promise.all([
+        loadEffectiveEmailConfig(),
+        loadEffectiveSmsConfig(),
+        loadRecentNotificationDeliveries(20),
+      ]);
+      return (
+        <section className="record-canvas">
+          <header className="record-header">
+            <div className="min-w-0">
+              <p className="record-kicker">Administrative</p>
+              <h1 className="record-title">Settings</h1>
+              <p className="record-lead">Configure Email &amp; SMS API credentials, send test notifications, and inspect delivery logs.</p>
+            </div>
+          </header>
+          <NotificationChannelsPanel
+            initialEmail={toMaskedEmailConfig(emailCfg)}
+            initialSms={toMaskedSmsConfig(smsCfg)}
+            initialLogs={logs}
+          />
+        </section>
+      );
+    }
     return (
       <section className="rounded-lg border border-border bg-card p-6">
         <h1 className="text-2xl font-semibold">{resource?.title ?? slug}</h1>
@@ -281,6 +318,23 @@ export default async function ResourceListPage({
         />
       ) : null;
     const overlay = licenseOverlay ?? formOverlay(bread.slug, query, closeHref(slug, query));
+    const notificationPanel =
+      bread.table === "settings" && canManageNotificationChannels(user)
+        ? await (async () => {
+            const [emailCfg, smsCfg, logs] = await Promise.all([
+              loadEffectiveEmailConfig(),
+              loadEffectiveSmsConfig(),
+              loadRecentNotificationDeliveries(20),
+            ]);
+            return (
+              <NotificationChannelsPanel
+                initialEmail={toMaskedEmailConfig(emailCfg)}
+                initialSms={toMaskedSmsConfig(smsCfg)}
+                initialLogs={logs}
+              />
+            );
+          })()
+        : null;
     if (file && step) {
       return (
         <div className="record-canvas">
@@ -294,6 +348,7 @@ export default async function ResourceListPage({
     return (
       <>
         {table}
+        {notificationPanel}
         {overlay}
       </>
     );

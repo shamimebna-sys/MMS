@@ -8,6 +8,7 @@ export type JourneyCompletion = {
   passportStamp?: boolean;
   police?: boolean;
   medical?: boolean;
+  immigrationRecipe?: boolean;
   visa?: boolean;
   manpower?: boolean;
   flight?: boolean;
@@ -24,6 +25,7 @@ export type JourneySource = {
   stamp?: unknown;
   police?: unknown;
   medical?: unknown;
+  immigrationRecipe?: unknown;
   visa?: unknown;
   manpowerTraining?: unknown;
   flight?: unknown;
@@ -61,7 +63,7 @@ function saved(value: unknown): boolean | undefined {
  */
 export function journeyCompletionFromSource(source: JourneySource | null | undefined): JourneyCompletion {
   if (!source) return {};
-  return {
+  const completion: JourneyCompletion = {
     passportStamp: saved(source.stamp),
     police: saved(source.police),
     medical: saved(source.medical),
@@ -73,10 +75,18 @@ export function journeyCompletionFromSource(source: JourneySource | null | undef
     document: saved(source.document),
     payment: saved(source.paymentRequest),
   };
+  if (source.immigrationRecipe !== undefined) {
+    completion.immigrationRecipe = saved(source.immigrationRecipe);
+  }
+  return completion;
 }
 
-export function journeyStepCompleted(stepNumber: number, completion: JourneyCompletion | undefined): boolean {
-  const key = KEY_BY_STEP[stepNumber];
+export function journeyStepCompleted(
+  stepNumber: number,
+  completion: JourneyCompletion | undefined,
+  completionKey?: keyof JourneyCompletion,
+): boolean {
+  const key = completionKey ?? KEY_BY_STEP[stepNumber];
   if (!key || !completion) return false;
   return completion[key] === true;
 }
@@ -85,9 +95,10 @@ export function journeyStepVisual(
   stepNumber: number,
   currentStep: number,
   completion: JourneyCompletion | undefined,
+  completionKey?: keyof JourneyCompletion,
 ): JourneyStepVisual {
   if (stepNumber === currentStep) return "current";
   if (stepNumber > currentStep) return "pending";
-  if (journeyStepCompleted(stepNumber, completion)) return "completed";
+  if (journeyStepCompleted(stepNumber, completion, completionKey)) return "completed";
   return "pending";
 }

@@ -1,6 +1,16 @@
+import fs from "node:fs/promises";
 import { getCurrentUser, requestIp } from "@/server/current-user";
 import { loadDashboard } from "@/server/dashboard";
-import { pdfBuffer, receiptVoucherPdfBuffer, ticketInvoicePdfBuffer, type PdfOptions, type PdfSection } from "@/server/exports";
+import {
+  AGENCY_CANDIDATE_FIELDS,
+  canAccessAgencyCandidateReport,
+  parseSelectedReportFields,
+} from "@/lib/agency-candidate-report";
+import { loadAgencyCandidateListReport } from "@/server/agency-candidate-report";
+import { canAccessAgentCandidatePdf } from "@/lib/candidate-agent-scope";
+import { loadAgentCandidateListReport } from "@/server/agent-candidate-report";
+import { loadCandidateCvData } from "@/server/candidate-cv";
+import { candidateCvPdfBuffer, pdfBuffer, receiptVoucherPdfBuffer, ticketInvoicePdfBuffer, type PdfOptions, type PdfSection } from "@/server/exports";
 import { amountToWords } from "@/lib/amount-words";
 import { canOperateTicketInvoiceMoneyReceipt } from "@/lib/ticket-invoice-money-receipts";
 import { canOperateMoneyReceipt } from "@/lib/money-receipts";
@@ -22,11 +32,27 @@ import { loadTicketInvoiceLines } from "@/server/ticket-invoice-lines";
 import { displayValue } from "@/lib/utils";
 import { pool } from "@/lib/db";
 import { getResource, readRecord } from "@/server/resources";
+import { resolveStoredFile } from "@/server/uploads";
 import { writeAudit } from "@/server/audit";
 
 export const dynamic = "force-dynamic";
 
+const LOCAL_STORED_FILE_RE = /^\/?api\/files\/([a-f0-9]{32})$/i;
+
 async function loadImageDataUrl(rawPath: string): Promise<string | null> {
+  const localStoredMatch = LOCAL_STORED_FILE_RE.exec(rawPath.trim());
+  if (localStoredMatch) {
+    const file = await resolveStoredFile(localStoredMatch[1]);
+    if (file && (file.mimeType === "image/jpeg" || file.mimeType === "image/png")) {
+      try {
+        const bytes = await fs.readFile(file.absolute);
+        return `data:${file.mimeType};base64,${bytes.toString("base64")}`;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
   const relative = normalizeMediaPath(rawPath).replace(/^\/+/, "");
   if (!relative || relative.includes("..") || relative.startsWith("api/")) return null;
   const local = await resolveLocalDiskMedia(relative);
@@ -54,9 +80,133 @@ export async function GET(request: Request) {
   try {
     let title = "MMS report";
     let filename = "mms-report.pdf";
+    let disposition: "attachment" | "inline" = "attachment";
     let lines: string[] = [];
     let pdfOptions: PdfOptions = {};
-    if (url.searchParams.get("kind") === "pipeline") {
+    if (url.searchParams.get("kind") === "candidate-cv") {
+      const candidateId = Number(url.searchParams.get("candidateId"));
+      if (!Number.isInteger(candidateId) || candidateId <= 0) {
+        return new Response("Invalid candidateId.", { status: 400 });
+      }
+      let cv: Awaited<ReturnType<typeof loadCandidateCvData>> = null;
+      try {
+        cv = await loadCandidateCvData(user, candidateId);
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("access")) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        throw error;
+      }
+      if (!cv) {
+        return new Response("Not found", { status: 404 });
+      }
+      const photoDataUrl = cv.photoPath ? await loadImageDataUrl(cv.photoPath) : null;
+      const body = await candidateCvPdfBuffer(cv, photoDataUrl);
+      const safeCode = cv.code.replace(/[^A-Za-z0-9_-]/g, "") || String(cv.id);
+      await writeAudit({
+        userId: user.id,
+        action: "export_pdf",
+        entityType: "candidates",
+        entityId: String(cv.id),
+        ip: await requestIp(),
+      });
+      return new Response(new Uint8Array(body), {
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `inline; filename="candidate-cv-${safeCode}.pdf"`,
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+          Pragma: "no-cache",
+          Expires: "0",
+        },
+      });
+    } else if (url.searchParams.get("kind") === "agency-candidate-list") {
+      if (!canAccessAgencyCandidateReport(user)) {
+        return new Response("Forbidden", { status: 403 });
+      }
+      const selectedKeys = parseSelectedReportFields(url.searchParams.get("fields") ?? undefined);
+      if (selectedKeys.length === 0) {
+        return new Response("Select at least one field.", { status: 400 });
+      }
+      const { agencyId, rows } = await loadAgencyCandidateListReport(
+        user,
+        url.searchParams.get("agencyId") ?? undefined,
+      );
+      if (agencyId == null) {
+        return new Response("Select an agency.", { status: 400 });
+      }
+      const agRes = await pool.query<{ code: string | null; name: string | null }>(
+        `SELECT code, name FROM agenciers WHERE id = $1 LIMIT 1`,
+        [agencyId],
+      );
+      const agRow = agRes.rows[0];
+      const agencyLabel = agRow
+        ? [agRow.code ? `(${agRow.code.trim()})` : "", (agRow.name ?? "").trim()].filter(Boolean).join(" ") ||
+          `Agency #${agencyId}`
+        : `Agency #${agencyId}`;
+      const selectedDefs = AGENCY_CANDIDATE_FIELDS.filter((f) => selectedKeys.includes(f.key));
+      title = "Agency Candidate List";
+      filename = `agency-candidate-list-${agencyId}.pdf`;
+      disposition = "inline";
+      pdfOptions = {
+        subtitle: `Agency: ${agencyLabel}`,
+        badge: `${rows.length} ${rows.length === 1 ? "CANDIDATE" : "CANDIDATES"}`,
+        pageOrientation: "landscape",
+        pageMargins: [18, 26, 18, 36],
+        sections: [
+          {
+            kind: "table",
+            columns: ["SL.", ...selectedDefs.map((f) => f.label)],
+            columnWeights: [0.42, ...selectedDefs.map((f) => f.pdfWeight)],
+            noWrapColumns: [true, ...selectedDefs.map((f) => Boolean(f.pdfNoWrap))],
+            rows: rows.map((row, idx) => [String(idx + 1), ...selectedDefs.map((f) => row[f.key])]),
+          },
+        ],
+      };
+    } else if (url.searchParams.get("kind") === "agent-candidate-list") {
+      if (!canAccessAgentCandidatePdf(user)) {
+        return new Response("Forbidden", { status: 403 });
+      }
+      const rawFields = url.searchParams.get("fields") ?? undefined;
+      const selectedKeys = rawFields ? parseSelectedReportFields(rawFields) : [];
+      const selectedDefs =
+        selectedKeys.length > 0
+          ? AGENCY_CANDIDATE_FIELDS.filter((f) => selectedKeys.includes(f.key))
+          : [...AGENCY_CANDIDATE_FIELDS];
+      const { agentId, rows } = await loadAgentCandidateListReport(
+        user,
+        url.searchParams.get("agentId") ?? undefined,
+      );
+      if (agentId == null) {
+        return new Response("Select an agent.", { status: 400 });
+      }
+      const agRes = await pool.query<{ code: string | null; name: string | null }>(
+        `SELECT code, name FROM agents WHERE id = $1 LIMIT 1`,
+        [agentId],
+      );
+      const agRow = agRes.rows[0];
+      const agentLabel = agRow
+        ? [agRow.code ? `(${agRow.code.trim()})` : "", (agRow.name ?? "").trim()].filter(Boolean).join(" ") ||
+          `Agent #${agentId}`
+        : `Agent #${agentId}`;
+      title = "Agent Candidate List";
+      filename = `agent-candidate-list-${agentId}.pdf`;
+      disposition = "inline";
+      pdfOptions = {
+        subtitle: `Agent: ${agentLabel}`,
+        badge: `${rows.length} ${rows.length === 1 ? "CANDIDATE" : "CANDIDATES"}`,
+        pageOrientation: "landscape",
+        pageMargins: [18, 26, 18, 36],
+        sections: [
+          {
+            kind: "table",
+            columns: ["SL.", ...selectedDefs.map((f) => f.label)],
+            columnWeights: [0.42, ...selectedDefs.map((f) => f.pdfWeight)],
+            noWrapColumns: [true, ...selectedDefs.map((f) => Boolean(f.pdfNoWrap))],
+            rows: rows.map((row, idx) => [String(idx + 1), ...selectedDefs.map((f) => row[f.key])]),
+          },
+        ],
+      };
+    } else if (url.searchParams.get("kind") === "pipeline") {
       const data = await loadDashboard(user);
       title = "Pipeline summary";
       lines = [
@@ -474,7 +624,7 @@ export async function GET(request: Request) {
     return new Response(new Uint8Array(body), {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="${filename.replace(/["\r\n]/g, "")}"`,
+        "Content-Disposition": `${disposition}; filename="${filename.replace(/["\r\n]/g, "")}"`,
         "Cache-Control": "no-store, no-cache, must-revalidate",
         Pragma: "no-cache",
         Expires: "0",

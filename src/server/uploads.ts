@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "@/lib/db";
+import { CV_CONTENT_ERROR, validateCvFileMeta, verifyCvFileBytes } from "@/lib/registration";
 import { PROFILE_IMAGE_MAX_BYTES, type PreparedProfileImage } from "@/server/profile-image";
 import { identifyUploadBytes, resolveUploadContent, type DetectedUpload } from "@/server/upload-content";
 
@@ -119,6 +120,60 @@ export async function storePreparedProfileImage(input: {
     throw error;
   }
   return { id };
+}
+
+/**
+ * Validates and persists a candidate CV/resume upload (.pdf, .doc, .docx, max 5 MB)
+ * using the exact stored_files + /api/files/<id> convention used across candidates.
+ */
+export async function storeCandidateCvUpload(input: {
+  bytes: Buffer;
+  originalName: string;
+  declaredType?: string | null;
+  ownerId?: string | null;
+  createdBy?: number | null;
+}): Promise<{ id: string; path: string }> {
+  const meta = validateCvFileMeta({
+    name: input.originalName,
+    type: input.declaredType,
+    size: input.bytes.length,
+  });
+  if (!meta.ok) throw new Error(meta.error);
+  if (!verifyCvFileBytes(input.bytes, meta.extension)) {
+    throw new Error(CV_CONTENT_ERROR);
+  }
+
+  const id = randomBytes(16).toString("hex");
+  const filename = `${id}${meta.extension}`;
+  const root = uploadRoot();
+  await fs.mkdir(root, { recursive: true });
+  const absolute = safeUploadPath(filename);
+  const safeOriginalName =
+    path
+      .basename(input.originalName)
+      .replace(/[^a-zA-Z0-9._\s-]/g, "_")
+      .trim()
+      .slice(0, 255) || filename;
+
+  await fs.writeFile(absolute, input.bytes, { mode: 0o600 });
+  try {
+    await prisma.storedFile.create({
+      data: {
+        id,
+        ownerTable: "candidates",
+        ownerId: input.ownerId ?? null,
+        originalName: safeOriginalName,
+        storagePath: filename,
+        mimeType: meta.mimeType,
+        sizeBytes: input.bytes.length,
+        createdBy: input.createdBy ?? null,
+      },
+    });
+  } catch (error) {
+    await fs.unlink(absolute).catch(() => undefined);
+    throw error;
+  }
+  return { id, path: `/api/files/${id}` };
 }
 
 /** Drop files saved for a record write that did not commit. */

@@ -6,6 +6,7 @@ import { allocateAgentCode, AGENT_CODE_EDIT_HINT } from "@/lib/agent-code";
 import { allocateEmployeeCode, EMPLOYEE_CODE_EDIT_HINT } from "@/lib/employee-code";
 import { allocateEmployerCode, EMPLOYER_CODE_EDIT_HINT } from "@/lib/employer-code";
 import { allocateTeacherCode, TEACHER_CODE_EDIT_HINT } from "@/lib/teacher-code";
+import { formatExamGroupIds, parseExamGroupIds } from "@/lib/exam-groups";
 import { assignLegacyCandidateCode, CANDIDATE_CODE_AGENT_MESSAGE, lockedAgentPrefix } from "@/lib/legacy-candidate-code";
 import { pool } from "@/lib/db";
 import {
@@ -33,8 +34,10 @@ import { readPaymentFacts, syncPaymentChange, withPgTransaction } from "@/server
 import { readStoredFingerprint } from "@/server/payment-idempotency";
 import { newInvoiceNo } from "@/server/wallet";
 import { validateCurrencyExchangeRate } from "@/lib/currency-rate";
+import { COMPANY_CONTACT_TYPE, INDIVIDUAL_CONTACT_TYPES, normalizeCompanyContactType, validateCompanyContactType } from "@/lib/company-contact-type";
 import { applyPaymentBalance, type SqlClient } from "@/lib/payment-ledger";
 import { arcDataType, arcFieldRows, isArcSlug } from "@/lib/arc-records";
+import { immigrationRecipeDataType, immigrationRecipeFieldRows, isImmigrationRecipeSlug } from "@/lib/immigration-recipes";
 import { isMoneyReceiptSlug, moneyReceiptDataType, moneyReceiptFieldRows } from "@/lib/money-receipts";
 import {
   SUB_AGENT_PAYMENT_STATUS_DEFAULT,
@@ -354,6 +357,7 @@ async function typeOf(slug: string): Promise<{ id: number; slug: string; table: 
   if (isEuroToBdtRateSlug(slug)) return euroToBdtRateDataType("form");
   if (isCurrencySlug(slug)) return currencyDataType("form");
   if (isTicketInvoiceMoneyReceiptSlug(slug)) return ticketInvoiceMoneyReceiptDataType("form");
+  if (isImmigrationRecipeSlug(slug)) return immigrationRecipeDataType("form");
   return null;
 }
 
@@ -443,7 +447,9 @@ export async function loadBreadForm(slug: string, mode: "add" | "edit", id: numb
               ? currencyFieldRows(flag)
               : type.table === "ticket_invoice_money_receipts"
                 ? ticketInvoiceMoneyReceiptFieldRows(flag)
-                : arcFieldRows(flag)
+                : isImmigrationRecipeSlug(type.slug)
+                  ? immigrationRecipeFieldRows(flag)
+                  : arcFieldRows(flag)
     : ((
       await pool.query(
         `SELECT field, type, display_name, required, details FROM data_rows WHERE data_type_id = $1 AND ${flag} = 1 ORDER BY "order", id`,
@@ -511,14 +517,16 @@ export async function loadBreadForm(slug: string, mode: "add" | "edit", id: numb
         if (column === "sub_agent_id") restrict = { column: "id", value: viewer.subAgentId };
         else if (column === "agent_id" && parentAgentId != null) restrict = { column: "id", value: parentAgentId };
       }
+      const multiExamGroup = type.table === "exams" && column === "class_group_id";
+      const normalizedValue = multiExamGroup ? parseExamGroupIds(value).join(",") : value;
       fields.push({
         name: column,
         label: row.display_name,
         input: "select",
         required: row.required === 1,
-        multiple: false,
-        options: await relatedChoices(related, details.label, value, restrict, columnNames(catalog, related)),
-        value,
+        multiple: multiExamGroup,
+        options: await relatedChoices(related, details.label, multiExamGroup ? "" : value, restrict, columnNames(catalog, related)),
+        value: normalizedValue,
       });
       continue;
     }
@@ -561,6 +569,84 @@ export async function loadBreadForm(slug: string, mode: "add" | "edit", id: numb
       ],
       value: id == null ? "Company" : normalizeCompanyEntityType(current.owner_name),
     });
+  }
+  if (type.table === "companiers" && columns.has("contact_type") && !fields.some((field) => field.name === "contact_type")) {
+    const entityType = id == null ? "Company" : normalizeCompanyEntityType(current.owner_name);
+    const contactTypeField: FormField = {
+      name: "contact_type",
+      label: "Contact Type",
+      input: "select",
+      required: true,
+      multiple: false,
+      options:
+        entityType === "Individual"
+          ? INDIVIDUAL_CONTACT_TYPES.map((value) => ({ value, label: value }))
+          : [{ value: COMPANY_CONTACT_TYPE, label: COMPANY_CONTACT_TYPE }],
+      value: normalizeCompanyContactType(entityType, current.contact_type),
+    };
+    const ownerIdx = fields.findIndex((field) => field.name === "owner_name");
+    if (ownerIdx >= 0) fields.splice(ownerIdx + 1, 0, contactTypeField);
+    else fields.unshift(contactTypeField);
+  }
+  if (type.table === "companiers") {
+    const pushIfMissing = (field: FormField) => {
+      if (columns.has(field.name) && !fields.some((existing) => existing.name === field.name)) {
+        fields.push(field);
+      }
+    };
+    pushIfMissing({
+      name: "id_no",
+      label: "ID No",
+      input: "text",
+      required: false,
+      multiple: false,
+      options: [],
+      value: current.id_no ?? "",
+    });
+    pushIfMissing({
+      name: "id_file_path",
+      label: "ID Upload",
+      input: "file",
+      required: false,
+      multiple: false,
+      options: [],
+      value: current.id_file_path ?? "",
+      accept: "image/jpeg,image/png,image/webp,application/pdf",
+    });
+    const rawLiabilityExpire = current.employer_liability_expire_date ?? "";
+    pushIfMissing({
+      name: "employer_liability_expire_date",
+      label: "Expired Date",
+      input: "date",
+      required: false,
+      multiple: false,
+      options: [],
+      value: rawLiabilityExpire.length >= 10 ? rawLiabilityExpire.slice(0, 10) : rawLiabilityExpire,
+    });
+    pushIfMissing({
+      name: "employer_liability_file_path",
+      label: "Upload",
+      input: "file",
+      required: false,
+      multiple: false,
+      options: [],
+      value: current.employer_liability_file_path ?? "",
+      accept: "image/jpeg,image/png,image/webp,application/pdf",
+    });
+  }
+  if (type.table === "licenses" && columns.has("ame") && !fields.some((field) => field.name === "ame")) {
+    const ameField: FormField = {
+      name: "ame",
+      label: "A.M.E",
+      input: "text",
+      required: false,
+      multiple: false,
+      options: [],
+      value: current.ame ?? "",
+    };
+    const licenseNoIdx = fields.findIndex((field) => field.name === "license_no");
+    if (licenseNoIdx >= 0) fields.splice(licenseNoIdx + 1, 0, ameField);
+    else fields.push(ameField);
   }
   if (type.table === "candidates" && columns.has("company_status")) {
     const companyStatusField: FormField = {
@@ -835,7 +921,11 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
           : type.table === "payments" && id == null && field.name === "invoice_no" && !raw.trim()
             ? newInvoiceNo()
             : raw;
-    mergeColumnAssignment(assignments, field.name, coerce(field.input === "checkbox" ? rawValue || "0" : rawValue, types.get(field.name) ?? "text", field.input), field.input === "select");
+    const coerced =
+      type.table === "exams" && field.name === "class_group_id"
+        ? formatExamGroupIds(rawValue)
+        : coerce(field.input === "checkbox" ? rawValue || "0" : rawValue, types.get(field.name) ?? "text", field.input);
+    mergeColumnAssignment(assignments, field.name, coerced, field.input === "select");
   }
   const scope = recordScope(user);
   if (scope.kind === "agent" && columns.has("agent_id")) {
@@ -860,6 +950,31 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
   if (id == null && type.table === "sub_agent_payment_requests" && columns.has("status") && !assignments.some((item) => item.column === "status")) {
     assignments.push({ column: "status", value: SUB_AGENT_PAYMENT_STATUS_DEFAULT, relationship: false });
   }
+  if (isImmigrationRecipeSlug(type.slug) && columns.has("document_type_id")) {
+    const existingDocType = assignments.find((item) => item.column === "document_type_id");
+    if (!existingDocType || !existingDocType.value) {
+      const docTypeRes = await pool.query<{ id: number }>(
+        `SELECT id
+         FROM document_types
+         WHERE LOWER(btrim(COALESCE(name, ''))) IN ('immigration receipt', 'immigration recipe')
+         ORDER BY id ASC
+         LIMIT 1`,
+      );
+      let docTypeId = docTypeRes.rows[0]?.id;
+      if (!docTypeId) {
+        const createdDocType = await pool.query<{ id: number }>(
+          `INSERT INTO document_types (name, status, created_at, updated_at)
+           VALUES ('IMMIGRATION RECIPE', 'A', NOW(), NOW())
+           RETURNING id`,
+        );
+        docTypeId = createdDocType.rows[0]?.id;
+      }
+      if (docTypeId) {
+        if (existingDocType) existingDocType.value = docTypeId;
+        else assignments.push({ column: "document_type_id", value: docTypeId, relationship: false });
+      }
+    }
+  }
   const now = new Date();
   if (columns.has("updated_at") && !assignments.some((item) => item.column === "updated_at")) {
     assignments.push({ column: "updated_at", value: now, relationship: false });
@@ -872,6 +987,20 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
     const raw = (incoming[column] ?? "").trim();
     if (!/^\d+$/.test(raw)) continue;
     assignments.push({ column, value: Number(raw), relationship: false });
+  }
+  if (type.table === "companiers" && columns.has("contact_type")) {
+    const ownerAssignment = assignments.find((item) => item.column === "owner_name");
+    const entityType = normalizeCompanyEntityType(
+      ownerAssignment?.value != null ? String(ownerAssignment.value) : incoming.owner_name,
+    );
+    const contactAssignment = assignments.find((item) => item.column === "contact_type");
+    const contactCheck = validateCompanyContactType(
+      entityType,
+      contactAssignment?.value != null ? String(contactAssignment.value) : incoming.contact_type,
+    );
+    if (!contactCheck.ok) throw new Error(contactCheck.error);
+    if (contactAssignment) contactAssignment.value = contactCheck.contactType;
+    else assignments.push({ column: "contact_type", value: contactCheck.contactType, relationship: false });
   }
   if (type.table === "payments") {
     const currencyAssignment = assignments.find((item) => item.column === "currency_id");
@@ -1351,7 +1480,7 @@ export async function submitBreadForm(user: AccessUser, formData: FormData, ip: 
   for (const [key, value] of formData.entries()) {
     if (key === "slug" || key === "id" || key === "return_to") continue;
     if (typeof value === "string") {
-      if (key === "class_group_ids") {
+      if (key === "class_group_ids" || key === "class_group_id") {
         incoming[key] = incoming[key] ? `${incoming[key]},${value}` : value;
       } else {
         incoming[key] = value;

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, sessionCookieOptions, signSessionToken, verifySessionToken } from "@/lib/auth/jwt";
 
-const PUBLIC_PATHS = new Set(["/login", "/forgot-password", "/reset-password", "/api/health"]);
+const PUBLIC_PATHS = new Set(["/login", "/register", "/forgot-password", "/reset-password", "/api/health"]);
 
 const PUBLIC_PAGES = new Set(["/", "/about", "/faq", "/contact", "/candidates", "/jobs", "/news", "/privacy", "/terms"]);
 

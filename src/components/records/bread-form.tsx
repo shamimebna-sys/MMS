@@ -8,10 +8,12 @@ import { DigitPhoneInput } from "@/components/records/digit-phone-input";
 import { DefaultDateTimeInput } from "@/components/records/default-date-time-input";
 import { arrangeCandidateFields } from "@/components/records/candidate-sections";
 import { CandidateCompanyReplacementFields } from "@/components/records/candidate-company-replacement-fields";
+import { CompanyTypeContactFields } from "@/components/records/company-type-contact-fields";
 import { arrangeEmployeeCreateFields } from "@/components/records/employee-sections";
 import { EmployerForm } from "@/components/records/employer-form";
 import { FileDropzone } from "@/components/records/file-dropzone";
 import { FormModal } from "@/components/records/form-modal";
+import { MultiSelectDropdown } from "@/components/records/multi-select-dropdown";
 import { arrangeRecordFields, recordSectionCopy } from "@/components/records/form-sections";
 import { PassportInput } from "@/components/records/passport-input";
 import { arrangePaymentCreateFields } from "@/components/records/payment-sections";
@@ -78,6 +80,55 @@ function FormSections({
       ? section.items.find((item) => item.field.name === "replaced_by_candidate_id")
       : undefined;
     const pairControlled = Boolean(companyStatusItem && replacedByItem);
+    const isCompanyForm = slug === "companiers" || slug === "companier" || slug === "companies" || slug === "company";
+    const companyTypeItem = isCompanyForm
+      ? section.items.find((item) => item.field.name === "owner_name")
+      : undefined;
+    const contactTypeItem = isCompanyForm
+      ? section.items.find((item) => item.field.name === "contact_type")
+      : undefined;
+    const companyContactPairControlled = Boolean(companyTypeItem && contactTypeItem);
+    const renderStdField = (item: { field: FormField; index: number }) => (
+      <RecordField
+        key={`${item.field.name}-${item.index}`}
+        slug={slug}
+        field={item.field}
+        isEdit={isEdit}
+        fileInGrid={section.documents}
+        premiumFile={premium}
+        employeeCreate={employeeCreate}
+      />
+    );
+
+    if (companyContactPairControlled && section.key === "identity" && companyTypeItem && contactTypeItem) {
+      const otherIdentity = section.items.filter(
+        (item) =>
+          item.field.name !== "owner_name" &&
+          item.field.name !== "contact_type" &&
+          item.field.name !== "logo" &&
+          item.field.name !== "id_no" &&
+          item.field.name !== "id_file_path",
+      );
+      const logoItem = section.items.find((item) => item.field.name === "logo");
+      const idItems = section.items.filter(
+        (item) => item.field.name === "id_no" || item.field.name === "id_file_path",
+      );
+      return (
+        <section key={`${section.key}-${sectionIndex}`} className="record-section" data-accent={premium ? section.key : undefined}>
+          {premium ? <CreateSectionHeading sectionKey={section.key} title={section.title} /> : <h2 className="record-section-title">{section.title}</h2>}
+          <p className="record-section-copy">{section.description}</p>
+          <div className="record-grid">
+            <CompanyTypeContactFields
+              companyTypeField={companyTypeItem.field}
+              contactTypeField={contactTypeItem.field}
+              otherIdentityNodes={otherIdentity.map(renderStdField)}
+              logoNode={logoItem ? renderStdField(logoItem) : null}
+              individualIdNodes={idItems.map(renderStdField)}
+            />
+          </div>
+        </section>
+      );
+    }
 
     return (
       <section key={`${section.key}-${sectionIndex}`} className="record-section" data-accent={premium ? section.key : undefined}>
@@ -97,17 +148,7 @@ function FormSections({
             if (pairControlled && field.name === "replaced_by_candidate_id") {
               return null;
             }
-            return (
-              <RecordField
-                key={`${field.name}-${index}`}
-                slug={slug}
-                field={field}
-                isEdit={isEdit}
-                fileInGrid={section.documents}
-                premiumFile={premium}
-                employeeCreate={employeeCreate}
-              />
-            );
+            return renderStdField({ field, index });
           })}
         </div>
       </section>
@@ -167,7 +208,19 @@ function RecordField({
         <textarea id={id} name={field.name} defaultValue={field.value} required={field.required} rows={4} className="control" />
       ) : null}
 
-      {field.input === "select" && field.multiple ? (
+      {field.input === "select" && field.multiple && field.name === "class_group_id" ? (
+        <MultiSelectDropdown
+          id={id}
+          name={field.name}
+          options={field.options}
+          defaultValue={field.value}
+          required={field.required}
+          placeholder={field.required ? "Select groups..." : "— Select groups —"}
+          searchPlaceholder={`Search ${field.label.toLowerCase()}...`}
+        />
+      ) : null}
+
+      {field.input === "select" && field.multiple && field.name !== "class_group_id" ? (
         <>
           <select
             id={id}

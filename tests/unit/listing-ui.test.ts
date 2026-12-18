@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   addLabel,
+  buildPageJumpHref,
+  clampPageNumber,
   columnHeading,
   isStatusColumn,
   listingCountLabel,
@@ -51,5 +53,22 @@ describe("listing presentation", () => {
   it("spaces raw column keys for headings", () => {
     expect(columnHeading("role_id")).toBe("role id");
     expect(columnHeading("Name")).toBe("Name");
+  });
+
+  it("clamps direct page jump inputs and preserves active query parameters", () => {
+    expect(clampPageNumber("45", 126)).toBe(45);
+    expect(clampPageNumber("0", 126)).toBe(1);
+    expect(clampPageNumber("-5", 126)).toBe(1);
+    expect(clampPageNumber("999", 126)).toBe(126);
+    expect(clampPageNumber("", 126)).toBeNull();
+    expect(clampPageNumber("abc", 126)).toBeNull();
+
+    expect(
+      buildPageJumpHref("/records/candidates", { q: "rahim", group: "5", agent: "12" }, 45),
+    ).toBe("/records/candidates?q=rahim&group=5&agent=12&page=45");
+    expect(
+      buildPageJumpHref("/records/candidates", { q: "rahim", group: "5" }, 1),
+    ).toBe("/records/candidates?q=rahim&group=5");
+    expect(buildPageJumpHref("/records/candidates", {}, 1)).toBe("/records/candidates");
   });
 });

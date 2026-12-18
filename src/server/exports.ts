@@ -3,6 +3,7 @@ import path from "node:path";
 import * as XLSX from "xlsx";
 import { sanitizeSpreadsheetCell } from "@/lib/excel";
 import { displayValue } from "@/lib/utils";
+import type { CandidateCvData } from "@/server/candidate-cv";
 import type { ResourceDef } from "@/server/resources";
 
 type PdfFontSet = {
@@ -21,12 +22,24 @@ type PdfFactory = {
 
 export type PdfSection =
   | { kind: "kv"; title?: string; rows: Array<{ label: string; value: string }> }
-  | { kind: "table"; title?: string; columns: string[]; rows: string[][] };
+  | {
+      kind: "table";
+      title?: string;
+      columns: string[];
+      rows: string[][];
+      columnWeights?: number[];
+      noWrapColumns?: boolean[];
+      fontSize?: number;
+      cellPaddingX?: number;
+      cellPaddingY?: number;
+    };
 
 export type PdfOptions = {
   subtitle?: string;
   badge?: string;
   generatedAt?: Date;
+  pageOrientation?: "portrait" | "landscape";
+  pageMargins?: [number, number, number, number];
   sections?: PdfSection[];
 };
 
@@ -162,7 +175,10 @@ function kvSectionBlock(section: Extract<PdfSection, { kind: "kv" }>): Array<Rec
   return nodes;
 }
 
-function tableSectionBlock(section: Extract<PdfSection, { kind: "table" }>): Array<Record<string, unknown>> {
+function tableSectionBlock(
+  section: Extract<PdfSection, { kind: "table" }>,
+  contentWidth = 523,
+): Array<Record<string, unknown>> {
   const nodes: Array<Record<string, unknown>> = [];
   if (section.title) {
     nodes.push({
@@ -177,21 +193,50 @@ function tableSectionBlock(section: Extract<PdfSection, { kind: "table" }>): Arr
     nodes.push({ text: "No records to display.", fontSize: 9.5, color: "#64748B", italics: true, margin: [0, 2, 0, 8] });
     return nodes;
   }
-  const widths = section.columns.map((_, idx) => (idx === 0 ? "*" : section.columns.length <= 2 ? "auto" : "*"));
+  const colCount = section.columns.length;
+  const bodyFontSize =
+    section.fontSize ??
+    (colCount >= 16 ? 6.1 : colCount >= 12 ? 6.8 : colCount >= 7 ? 7.5 : 8.5);
+  const headerFontSize = Math.max(6, bodyFontSize);
+  const padX =
+    section.cellPaddingX ??
+    (colCount >= 16 ? 2.2 : colCount >= 12 ? 3.2 : colCount >= 7 ? 4.5 : 8);
+  const padY =
+    section.cellPaddingY ??
+    (colCount >= 16 ? 3.8 : colCount >= 12 ? 4.2 : colCount >= 7 ? 4.8 : 6);
+
+  const weights =
+    section.columnWeights && section.columnWeights.length === colCount
+      ? section.columnWeights
+      : null;
+  // In pdfmake, numeric column widths exclude cell horizontal padding and vertical borders.
+  const borderOverhead = (colCount + 1) * 0.5;
+  const paddingOverhead = colCount * (padX * 2);
+  const innerBudget = Math.max(120, contentWidth - paddingOverhead - borderOverhead);
+  const widths: Array<number | string> = weights
+    ? (() => {
+        const totalWeight = weights.reduce((acc, w) => acc + (w > 0 ? w : 1), 0) || 1;
+        return weights.map((w) => Number((((w > 0 ? w : 1) / totalWeight) * innerBudget).toFixed(2)));
+      })()
+    : section.columns.map((_, idx) => (idx === 0 ? "*" : colCount <= 2 ? "auto" : "*"));
+
   const headerRow = section.columns.map((col) => ({
     text: col,
-    fontSize: 9,
+    fontSize: headerFontSize,
     bold: true,
     color: "#FFFFFF",
-    fillColor: "#0F172A",
+    fillColor: "#1E293B",
   }));
   const dataRows = section.rows.map((row, rowIndex) =>
-    row.map((cell) => {
+    row.map((cell, colIndex) => {
       const val = formatPdfValue(cell);
       const muted = val === "—";
+      const noWrap = section.noWrapColumns?.[colIndex] === true;
       return {
         text: val,
-        fontSize: 9,
+        fontSize: bodyFontSize,
+        lineHeight: 1.2,
+        noWrap,
         color: muted ? "#94A3B8" : "#0F172A",
         fillColor: rowIndex % 2 === 1 ? "#F8FAFC" : "#FFFFFF",
       };
@@ -207,13 +252,13 @@ function tableSectionBlock(section: Extract<PdfSection, { kind: "table" }>): Arr
     },
     layout: {
       hLineWidth: (i: number) => (i === 0 || i === 1 ? 0 : 0.5),
-      vLineWidth: () => 0.5,
+      vLineWidth: () => 0.45,
       hLineColor: () => "#E2E8F0",
-      vLineColor: (i: number, node: { table?: { body?: unknown[][] } }) => (i === 0 || i === (node.table?.body?.[0]?.length ?? 0) ? "#0F172A" : "#E2E8F0"),
-      paddingTop: () => 6,
-      paddingBottom: () => 6,
-      paddingLeft: () => 8,
-      paddingRight: () => 8,
+      vLineColor: (i: number, node: { table?: { body?: unknown[][] } }) => (i === 0 || i === (node.table?.body?.[0]?.length ?? 0) ? "#CBD5E1" : "#E2E8F0"),
+      paddingTop: () => padY,
+      paddingBottom: () => padY,
+      paddingLeft: () => padX,
+      paddingRight: () => padX,
     },
   });
   return nodes;
@@ -702,24 +747,31 @@ export async function pdfBuffer(title: string, lines: string[], options?: PdfOpt
   pdfMake.setLocalAccessPolicy((candidate) => allowed.has(path.resolve(candidate)));
   pdfMake.setUrlAccessPolicy(() => false);
 
+  const orientation = options?.pageOrientation ?? "portrait";
+  const margins: [number, number, number, number] = options?.pageMargins ?? [36, 36, 36, 44];
+  const pageWidth = orientation === "landscape" ? 841.89 : 595.28;
+  const contentWidth = Math.floor(pageWidth - margins[0] - margins[2]);
   const generated = formatGeneratedTimestamp(options?.generatedAt ?? new Date());
   const sections = options?.sections ?? sectionsFromLines(lines);
   const bodyBlocks = sections.flatMap((section) =>
-    section.kind === "kv" ? kvSectionBlock(section) : tableSectionBlock(section),
+    section.kind === "kv" ? kvSectionBlock(section) : tableSectionBlock(section, contentWidth),
   );
 
   const headerBlock: Array<Record<string, unknown>> = [
     {
-      canvas: [{ type: "rect", x: 0, y: 0, w: 523, h: 4, color: "#1E3A8A" }],
-      margin: [0, 0, 0, 12],
+      canvas: [
+        { type: "rect", x: 0, y: 0, w: contentWidth, h: 3, color: "#0F172A" },
+        { type: "rect", x: 0, y: 3, w: Math.min(140, contentWidth), h: 1.5, color: "#C5A059" },
+      ],
+      margin: [0, 0, 0, 11],
     },
     {
       columns: [
         {
           width: "*",
           stack: [
-            { text: "MANPOWER MANAGEMENT SYSTEM", fontSize: 8, bold: true, color: "#1E3A8A", characterSpacing: 0.8, margin: [0, 0, 0, 3] },
-            { text: title, fontSize: 18, bold: true, color: "#0F172A", margin: [0, 0, 0, 2] },
+            { text: "E & A AIR INTERNATIONAL · MANPOWER MANAGEMENT SYSTEM", fontSize: 7.5, bold: true, color: "#B48A3E", characterSpacing: 0.9, margin: [0, 0, 0, 3] },
+            { text: title, fontSize: 17, bold: true, color: "#0F172A", margin: [0, 0, 0, 2] },
             ...(options?.subtitle ? [{ text: options.subtitle, fontSize: 9.5, color: "#475569" }] : []),
           ],
         },
@@ -731,17 +783,17 @@ export async function pdfBuffer(title: string, lines: string[], options?: PdfOpt
               ? [
                   {
                     table: {
-                      body: [[{ text: options.badge, fontSize: 8, bold: true, color: "#1E3A8A", fillColor: "#EFF6FF" }]],
+                      body: [[{ text: options.badge, fontSize: 8, bold: true, color: "#0F172A", fillColor: "#F8FAFC" }]],
                     },
                     layout: {
-                      hLineWidth: () => 0.6,
-                      vLineWidth: () => 0.6,
-                      hLineColor: () => "#BFDBFE",
-                      vLineColor: () => "#BFDBFE",
+                      hLineWidth: () => 0.7,
+                      vLineWidth: () => 0.7,
+                      hLineColor: () => "#CBD5E1",
+                      vLineColor: () => "#CBD5E1",
                       paddingTop: () => 3,
                       paddingBottom: () => 3,
-                      paddingLeft: () => 7,
-                      paddingRight: () => 7,
+                      paddingLeft: () => 8,
+                      paddingRight: () => 8,
                     },
                     margin: [0, 0, 0, 5],
                   },
@@ -754,20 +806,21 @@ export async function pdfBuffer(title: string, lines: string[], options?: PdfOpt
       margin: [0, 0, 0, 10],
     },
     {
-      canvas: [{ type: "line", x1: 0, y1: 0, x2: 523, y2: 0, lineWidth: 0.8, lineColor: "#CBD5E1" }],
-      margin: [0, 0, 0, 8],
+      canvas: [{ type: "line", x1: 0, y1: 0, x2: contentWidth, y2: 0, lineWidth: 0.75, lineColor: "#CBD5E1" }],
+      margin: [0, 0, 0, 10],
     },
   ];
 
   const document = pdfMake.createPdf({
     pageSize: "A4",
-    pageMargins: [36, 36, 36, 44],
+    pageOrientation: orientation,
+    pageMargins: margins,
     defaultStyle: { font: "Roboto", fontSize: 9.5, lineHeight: 1.25, color: "#0F172A" },
     content: [...headerBlock, ...bodyBlocks],
     footer: (currentPage: number, pageCount: number) => ({
-      margin: [36, 8, 36, 0],
+      margin: [margins[0], 8, margins[2], 0],
       stack: [
-        { canvas: [{ type: "line", x1: 0, y1: 0, x2: 523, y2: 0, lineWidth: 0.5, lineColor: "#E2E8F0" }], margin: [0, 0, 0, 6] },
+        { canvas: [{ type: "line", x1: 0, y1: 0, x2: contentWidth, y2: 0, lineWidth: 0.5, lineColor: "#E2E8F0" }], margin: [0, 0, 0, 6] },
         {
           columns: [
             { text: "MMS Report Export", fontSize: 8, color: "#64748B" },
@@ -777,6 +830,376 @@ export async function pdfBuffer(title: string, lines: string[], options?: PdfOpt
       ],
     }),
     info: { title },
+  });
+  return document.getBuffer();
+}
+
+export async function candidateCvPdfBuffer(
+  cv: CandidateCvData,
+  photoDataUrl: string | null = null,
+  generatedAt: Date = new Date(),
+): Promise<Buffer> {
+  const { fonts, allowed } = fontBundle();
+  const pdfMake = (await import("pdfmake")).default as unknown as PdfFactory;
+  pdfMake.setFonts({ Roboto: fonts });
+  pdfMake.setLocalAccessPolicy((candidate) => allowed.has(path.resolve(candidate)));
+  pdfMake.setUrlAccessPolicy(() => false);
+
+  const generated = formatGeneratedTimestamp(generatedAt);
+  const contentWidth = 531;
+
+  const sectionHeading = (label: string) => ({
+    margin: [0, 10, 0, 5] as [number, number, number, number],
+    stack: [
+      { text: label.toUpperCase(), fontSize: 8.5, bold: true, color: "#0F172A", characterSpacing: 0.7 },
+      { canvas: [{ type: "rect", x: 0, y: 2, w: 36, h: 1.5, color: "#C5A059" }] },
+    ],
+  });
+
+  const avatarBlock = photoDataUrl
+    ? {
+        image: photoDataUrl,
+        fit: [56, 68] as [number, number],
+        width: 58,
+      }
+    : {
+        width: 56,
+        table: {
+          widths: [52],
+          body: [
+            [
+              {
+                text: cv.initials,
+                fontSize: 16,
+                bold: true,
+                color: "#F8E7C1",
+                fillColor: "#0F172A",
+                alignment: "center",
+                margin: [0, 18, 0, 18],
+              },
+            ],
+          ],
+        },
+        layout: {
+          hLineWidth: () => 1.2,
+          vLineWidth: () => 1.2,
+          hLineColor: () => "#C5A059",
+          vLineColor: () => "#C5A059",
+        },
+      };
+
+  const contactLine = [
+    cv.mobile !== "-" ? cv.mobile : null,
+    cv.email !== "-" ? cv.email : null,
+    cv.nationality !== "-" ? cv.nationality : null,
+  ]
+    .filter(Boolean)
+    .join("  ·  ");
+
+  const headerAddress =
+    cv.presentAddress !== "-"
+      ? cv.presentAddress
+      : cv.permanentAddress !== "-"
+        ? cv.permanentAddress
+        : "";
+
+  const headerBlock: Array<Record<string, unknown>> = [
+    {
+      canvas: [
+        { type: "rect", x: 0, y: 0, w: contentWidth, h: 3.5, color: "#0F172A" },
+        { type: "rect", x: 0, y: 3.5, w: 140, h: 1.5, color: "#C5A059" },
+      ],
+      margin: [0, 0, 0, 10],
+    },
+    {
+      columns: [
+        avatarBlock,
+        {
+          width: "*",
+          margin: [10, 0, 8, 0],
+          stack: [
+            { text: "E & A AIR INTERNATIONAL · CANDIDATE CURRICULUM VITAE", fontSize: 7.5, bold: true, color: "#B48A3E", characterSpacing: 0.8, margin: [0, 0, 0, 2] },
+            { text: cv.name, fontSize: 16, bold: true, color: "#0F172A", margin: [0, 0, 0, 2] },
+            ...(cv.position !== "-" ? [{ text: cv.position, fontSize: 10, bold: true, color: "#334155", margin: [0, 0, 0, 3] }] : []),
+            ...(contactLine ? [{ text: contactLine, fontSize: 8.5, color: "#475569", margin: [0, 0, 0, 2] }] : []),
+            ...(headerAddress ? [{ text: headerAddress, fontSize: 8.2, color: "#64748B" }] : []),
+          ],
+        },
+        {
+          width: 155,
+          table: {
+            widths: ["*"],
+            body: [
+              [
+                {
+                  stack: [
+                    { text: "CANDIDATE ID / SERIAL", fontSize: 6.8, bold: true, color: "#64748B", characterSpacing: 0.5 },
+                    { text: `${cv.id} · ${cv.code}`, fontSize: 9, bold: true, color: "#0F172A", margin: [0, 1, 0, 5] },
+                    { text: "AGENCY", fontSize: 6.8, bold: true, color: "#64748B", characterSpacing: 0.5 },
+                    { text: cv.agency, fontSize: 8.2, bold: true, color: "#0F172A", margin: [0, 1, 0, 0] },
+                  ],
+                  fillColor: "#F8FAFC",
+                },
+              ],
+            ],
+          },
+          layout: {
+            hLineWidth: () => 0.7,
+            vLineWidth: () => 0.7,
+            hLineColor: () => "#CBD5E1",
+            vLineColor: () => "#CBD5E1",
+            paddingTop: () => 6,
+            paddingBottom: () => 6,
+            paddingLeft: () => 8,
+            paddingRight: () => 8,
+          },
+        },
+      ],
+      margin: [0, 0, 0, 8],
+    },
+    {
+      canvas: [{ type: "line", x1: 0, y1: 0, x2: contentWidth, y2: 0, lineWidth: 0.75, lineColor: "#CBD5E1" }],
+      margin: [0, 0, 0, 4],
+    },
+  ];
+
+  const kvPairRow = (l1: string, v1: string, l2: string, v2: string) => [
+    { text: l1, fontSize: 7.8, bold: true, color: "#475569", fillColor: "#F8FAFC" },
+    { text: formatPdfValue(v1), fontSize: 8.3, color: "#0F172A" },
+    { text: l2, fontSize: 7.8, bold: true, color: "#475569", fillColor: "#F8FAFC" },
+    { text: formatPdfValue(v2), fontSize: 8.3, color: "#0F172A" },
+  ];
+
+  const gridLayout = {
+    hLineWidth: () => 0.5,
+    vLineWidth: () => 0.5,
+    hLineColor: () => "#E2E8F0",
+    vLineColor: () => "#E2E8F0",
+    paddingTop: () => 4,
+    paddingBottom: () => 4,
+    paddingLeft: () => 7,
+    paddingRight: () => 7,
+  };
+
+  const personalSection = [
+    sectionHeading("Personal Information & Summary"),
+    {
+      table: {
+        widths: [96, "*", 96, "*"],
+        body: [
+          kvPairRow("Date of Birth", cv.dob, "Gender", cv.gender),
+          kvPairRow("Father's Name", cv.fatherName, "Mother's Name", cv.motherName),
+          kvPairRow("Nationality", cv.nationality, "Marital Status", cv.maritalStatus),
+          kvPairRow("Blood Group", cv.bloodGroup, "Height / Weight", `${cv.height} / ${cv.weight}`),
+          kvPairRow("Abroad Experience", cv.abroadExperience, "Local Experience", cv.localExperience),
+          kvPairRow("Present Address", cv.presentAddress, "Permanent Address", cv.permanentAddress),
+          kvPairRow("Languages", cv.languages, "Class Group", cv.classGroup),
+          kvPairRow("Education", cv.educationSummary, "Work Experience", cv.experienceSummary),
+          kvPairRow("Skills & Trade", cv.skills, "Position / Trade", cv.position),
+        ],
+      },
+      layout: gridLayout,
+    },
+    ...(cv.aboutMe
+      ? [
+          {
+            margin: [0, 6, 0, 0] as [number, number, number, number],
+            table: {
+              widths: ["*"],
+              body: [
+                [
+                  {
+                    stack: [
+                      { text: "ABOUT ME / PROFILE NOTES", fontSize: 7.5, bold: true, color: "#475569", margin: [0, 0, 0, 2] },
+                      { text: cv.aboutMe, fontSize: 8.4, color: "#0F172A", lineHeight: 1.25 },
+                    ],
+                    fillColor: "#F8FAFC",
+                  },
+                ],
+              ],
+            },
+            layout: gridLayout,
+          },
+        ]
+      : []),
+  ];
+
+  const passportSection = [
+    sectionHeading("Passport & Identity Details"),
+    {
+      table: {
+        widths: [96, "*", 96, "*"],
+        body: [
+          kvPairRow("Passport No", cv.passportNo, "Registration Serial No", cv.code),
+          kvPairRow("Passport Issue Date", cv.passportIssueDate, "Passport Expiry Date", cv.passportExpireDate),
+          kvPairRow("NID / National ID", cv.nid, "BID No", cv.bid),
+          kvPairRow("Passport Stamp File", cv.stampOnFile, "Mobile / Email", `${cv.mobile} · ${cv.email}`),
+        ],
+      },
+      layout: gridLayout,
+    },
+  ];
+
+  const policeMedicalSection =
+    cv.policeClearance || cv.medical
+      ? [
+          sectionHeading("Police Clearance & Medical Details"),
+          {
+            table: {
+              widths: [96, "*", 96, "*"],
+              body: [
+                ...(cv.policeClearance
+                  ? [
+                      kvPairRow("Police Authority", cv.policeClearance.authority, "Police Country", cv.policeClearance.country),
+                      kvPairRow("Police Issue Date", cv.policeClearance.issueDate, "Police Expiry Date", cv.policeClearance.expireDate),
+                      kvPairRow("Police Status", cv.policeClearance.status, "Medical Status", cv.medical?.status ?? "-"),
+                    ]
+                  : []),
+                ...(cv.medical
+                  ? [
+                      kvPairRow("Medical Country", cv.medical.country, "Medical Issue Date", cv.medical.issueDate),
+                      kvPairRow("Medical Expiry Date", cv.medical.expireDate, "Medical Status", cv.medical.status),
+                    ]
+                  : []),
+              ],
+            },
+            layout: gridLayout,
+          },
+        ]
+      : [];
+
+  const recipeVisaSection =
+    cv.immigrationRecipe || cv.visa
+      ? [
+          sectionHeading("Immigration Recipe & Visa Immigration Details"),
+          {
+            table: {
+              widths: [96, "*", 96, "*"],
+              body: [
+                ...(cv.immigrationRecipe
+                  ? [
+                      kvPairRow("Recipe Issue Type", cv.immigrationRecipe.issueType, "Recipe Status", cv.immigrationRecipe.status),
+                      kvPairRow("Recipe Issue Date", cv.immigrationRecipe.issueDate, "Recipe Expiry Date", cv.immigrationRecipe.expireDate),
+                      kvPairRow("Recipe Document No", cv.immigrationRecipe.documentNo, "Recipe Remarks", cv.immigrationRecipe.remarks),
+                    ]
+                  : []),
+                ...(cv.visa
+                  ? [
+                      kvPairRow("Visa / MP No", cv.visa.mpNo, "Visa Status", cv.visa.status),
+                      kvPairRow("Visa Issue Date", cv.visa.issueDate, "Visa Expiry Date", cv.visa.expireDate),
+                    ]
+                  : []),
+              ],
+            },
+            layout: gridLayout,
+          },
+        ]
+      : [];
+
+  const employerSection = cv.employer
+    ? [
+        sectionHeading("Employer, Company & License Details"),
+        {
+          table: {
+            widths: [96, "*", 96, "*"],
+            body: [
+              kvPairRow("Company Name", cv.employer.companyName, "Company Type", cv.employer.companyType),
+              kvPairRow("Contact Type", cv.employer.contactType, "Company Phone", cv.employer.companyPhone),
+              kvPairRow("Company Address", cv.employer.companyAddress, "License No", cv.employer.licenseNo),
+              kvPairRow("A.M.E", cv.employer.ame, "Individual ID No", cv.employer.idNo),
+              kvPairRow("Liability Expiry Date", cv.employer.employerLiabilityExpireDate, "Assigned Agency", cv.agency),
+            ],
+          },
+          layout: gridLayout,
+        },
+      ]
+    : [];
+
+  const deploymentSection = cv.deployment
+    ? [
+        sectionHeading("Contract, Manpower, BMET, Flight & ARC Details"),
+        {
+          table: {
+            widths: [96, "*", 96, "*"],
+            body: [
+              kvPairRow("Type of Contact", cv.deployment.typeOfContact, "Contact Period", cv.deployment.contactPeriod),
+              kvPairRow("Contract Issue Date", cv.deployment.contractIssueDate, "Contract Expiry Date", cv.deployment.contractExpireDate),
+              kvPairRow("MP No", cv.deployment.mpNo, "BMET Training", cv.deployment.bmetTrainingDates),
+              kvPairRow("BMET Status", cv.deployment.bmetStatus, "Flight Airline", cv.deployment.flightAirline),
+              kvPairRow("Flight Date & Time", cv.deployment.flightDateTime, "ARC No", cv.deployment.arcNo),
+              kvPairRow("ARC Issue Date", cv.deployment.arcIssueDate, "ARC Expiry Date", cv.deployment.arcExpireDate),
+              kvPairRow("ARC Status", cv.deployment.arcStatus, "Payment Status", cv.deployment.paymentSummary),
+            ],
+          },
+          layout: gridLayout,
+        },
+      ]
+    : [];
+
+  const documentsSection =
+    cv.documents.length > 0
+      ? [
+          sectionHeading("Attached Documents Summary"),
+          {
+            table: {
+              headerRows: 1,
+              dontBreakRows: true,
+              widths: [24, "*", 82, 66, 66, 110],
+              body: [
+                [
+                  { text: "SL.", fontSize: 7.8, bold: true, color: "#FFFFFF", fillColor: "#1E293B", alignment: "center" },
+                  { text: "DOCUMENT TITLE", fontSize: 7.8, bold: true, color: "#FFFFFF", fillColor: "#1E293B" },
+                  { text: "DOCUMENT NO", fontSize: 7.8, bold: true, color: "#FFFFFF", fillColor: "#1E293B" },
+                  { text: "ISSUE DATE", fontSize: 7.8, bold: true, color: "#FFFFFF", fillColor: "#1E293B" },
+                  { text: "EXPIRY DATE", fontSize: 7.8, bold: true, color: "#FFFFFF", fillColor: "#1E293B" },
+                  { text: "REMARKS", fontSize: 7.8, bold: true, color: "#FFFFFF", fillColor: "#1E293B" },
+                ],
+                ...cv.documents.map((doc, idx) => {
+                  const fillColor = idx % 2 === 1 ? "#F8FAFC" : "#FFFFFF";
+                  return [
+                    { text: String(idx + 1), fontSize: 7.8, color: "#64748B", alignment: "center", fillColor },
+                    { text: doc.title, fontSize: 7.8, bold: true, color: "#0F172A", fillColor },
+                    { text: doc.documentNo, fontSize: 7.8, color: "#0F172A", fillColor },
+                    { text: doc.issueDate, fontSize: 7.8, color: "#0F172A", fillColor, noWrap: true },
+                    { text: doc.expireDate, fontSize: 7.8, color: "#0F172A", fillColor, noWrap: true },
+                    { text: doc.remarks, fontSize: 7.8, color: "#475569", fillColor },
+                  ];
+                }),
+              ],
+            },
+            layout: gridLayout,
+          },
+        ]
+      : [];
+
+  const document = pdfMake.createPdf({
+    pageSize: "A4",
+    pageOrientation: "portrait",
+    pageMargins: [32, 28, 32, 38],
+    defaultStyle: { font: "Roboto", fontSize: 9, lineHeight: 1.2, color: "#0F172A" },
+    content: [
+      ...headerBlock,
+      ...personalSection,
+      ...passportSection,
+      ...policeMedicalSection,
+      ...recipeVisaSection,
+      ...employerSection,
+      ...deploymentSection,
+      ...documentsSection,
+    ],
+    footer: (currentPage: number, pageCount: number) => ({
+      margin: [32, 8, 32, 0],
+      stack: [
+        { canvas: [{ type: "line", x1: 0, y1: 0, x2: contentWidth, y2: 0, lineWidth: 0.5, lineColor: "#E2E8F0" }], margin: [0, 0, 0, 5] },
+        {
+          columns: [
+            { text: `E & A Air International · Candidate CV Export · Generated ${generated}`, fontSize: 7.5, color: "#64748B" },
+            { text: `Page ${currentPage} of ${pageCount}`, fontSize: 7.5, color: "#64748B", alignment: "right" },
+          ],
+        },
+      ],
+    }),
+    info: { title: `${cv.name} - Candidate CV` },
   });
   return document.getBuffer();
 }

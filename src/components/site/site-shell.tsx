@@ -42,14 +42,22 @@ export function SiteShell({ signedIn, children }: { signedIn: boolean; children:
             ))}
           </nav>
           <div className="flex items-center gap-2">
+            <Link href="/jobs" className="hidden rounded-full border border-white/60 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/10 lg:inline-flex">
+              Apply for job
+            </Link>
             {signedIn ? (
               <Link href="/dashboard" className="hidden rounded-full bg-white px-4 py-2 text-sm font-semibold text-[#146c32] sm:inline-flex">
                 Dashboard
               </Link>
             ) : (
-              <Link href="/login" className="hidden rounded-full bg-white px-4 py-2 text-sm font-semibold text-[#146c32] sm:inline-flex">
-                Login
-              </Link>
+              <>
+                <Link href="/register" className="hidden rounded-full border border-white/80 bg-white/10 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/20 sm:inline-flex">
+                  Registration
+                </Link>
+                <Link href="/login" className="hidden rounded-full bg-white px-4 py-2 text-sm font-semibold text-[#146c32] sm:inline-flex">
+                  Login
+                </Link>
+              </>
             )}
             <button type="button" className="grid h-10 w-10 place-items-center rounded-full bg-white/15 md:hidden" aria-label="Open menu" onClick={() => setOpen((value) => !value)}>
               <span className="block h-0.5 w-4 bg-white shadow-[0_6px_0_white,0_-6px_0_white]" />
@@ -63,9 +71,19 @@ export function SiteShell({ signedIn, children }: { signedIn: boolean; children:
                 {label}
               </Link>
             ))}
-            <Link href={signedIn ? "/dashboard" : "/login"} className="mt-2 inline-flex rounded-full bg-white px-4 py-2 text-sm font-semibold text-[#146c32]" onClick={() => setOpen(false)}>
-              {signedIn ? "Dashboard" : "Login"}
-            </Link>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Link href={signedIn ? "/dashboard" : "/login"} className="inline-flex rounded-full bg-white px-4 py-2 text-sm font-semibold text-[#146c32]" onClick={() => setOpen(false)}>
+                {signedIn ? "Dashboard" : "Login"}
+              </Link>
+              {!signedIn ? (
+                <Link href="/register" className="inline-flex rounded-full border border-white/80 bg-white/10 px-4 py-2 text-sm font-semibold text-white" onClick={() => setOpen(false)}>
+                  Registration
+                </Link>
+              ) : null}
+              <Link href="/jobs" className="inline-flex rounded-full border border-white/60 px-4 py-2 text-sm font-semibold text-white" onClick={() => setOpen(false)}>
+                Apply for job
+              </Link>
+            </div>
           </nav>
         ) : null}
       </header>

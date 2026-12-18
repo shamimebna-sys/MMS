@@ -7,6 +7,7 @@ import { classScheduleDataType, classScheduleFieldRows, isClassScheduleSlug } fr
 import { euroToBdtRateDataType, euroToBdtRateFieldRows, isEuroToBdtRateSlug } from "@/lib/euro-to-bdt-rates";
 import { currencyDataType, currencyFieldRows, isCurrencySlug } from "@/lib/currencies";
 import { isTicketInvoiceMoneyReceiptSlug, ticketInvoiceMoneyReceiptDataType, ticketInvoiceMoneyReceiptFieldRows } from "@/lib/ticket-invoice-money-receipts";
+import { IMMIGRATION_RECIPE_SQL_FILTER, immigrationRecipeDataType, immigrationRecipeFieldRows, isImmigrationRecipeSlug } from "@/lib/immigration-recipes";
 import { pool } from "@/lib/db";
 import { statusLabel } from "@/lib/utils";
 import { assertCanRead, quoteIdent, resolveResource, visibilitySql, type ResourceDef, type ScopeMode } from "@/server/resources";
@@ -184,6 +185,7 @@ async function loadType(slug: string): Promise<LoadedType | null> {
   if (isEuroToBdtRateSlug(slug)) return euroToBdtRateDataType("list");
   if (isCurrencySlug(slug)) return currencyDataType("list");
   if (isTicketInvoiceMoneyReceiptSlug(slug)) return ticketInvoiceMoneyReceiptDataType("list");
+  if (isImmigrationRecipeSlug(slug)) return immigrationRecipeDataType("list");
   return null;
 }
 
@@ -195,6 +197,7 @@ async function breadFields(type: LoadedType, flag: "browse" | "read"): Promise<F
     if (type.table === "euro_to_bdt_rates") return euroToBdtRateFieldRows(flag);
     if (type.table === "currencies") return currencyFieldRows(flag);
     if (type.table === "ticket_invoice_money_receipts") return ticketInvoiceMoneyReceiptFieldRows(flag);
+    if (isImmigrationRecipeSlug(type.slug)) return immigrationRecipeFieldRows(flag);
     return arcFieldRows(flag);
   }
   const result = await pool.query(
@@ -318,6 +321,9 @@ export async function listBread(
   if (companierId != null && own.has("companier_id")) {
     params.push(companierId);
     clauses.push(`t.companier_id = $${params.length}`);
+  }
+  if (isImmigrationRecipeSlug(type.slug) && own.has("document_type_id")) {
+    clauses.push(IMMIGRATION_RECIPE_SQL_FILTER);
   }
   const term = query.trim();
   if (term) {

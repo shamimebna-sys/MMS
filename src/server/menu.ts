@@ -1,4 +1,7 @@
+import { canAccessAgencyCandidateReport } from "@/lib/agency-candidate-report";
 import { hasGrant, type AccessUser } from "@/lib/auth/permissions";
+import { canManageJobPosts } from "@/lib/job-posts";
+import { canManageNotificationChannels } from "@/lib/notification-channels";
 import { pool } from "@/lib/db";
 import type { NavGroup } from "@/components/shell/app-shell";
 import { resolveResource } from "@/server/resources";
@@ -52,6 +55,9 @@ function hiddenGroup(title: string, user: AccessUser): boolean {
 
 function allowed(item: MenuRow, href: string, user: AccessUser, tables: Map<string, string>): boolean {
   if (href === "/dashboard" || href === "/profile" || href === "/wallet" || href.endsWith("/new")) return true;
+  if (href === "/records/settings" && canManageNotificationChannels(user)) return true;
+  if (href === "/jobs" && canManageJobPosts(user)) return true;
+  if (href === "/reports/agency-candidate-list" && canAccessAgencyCandidateReport(user)) return true;
   const slug = href.replace("/records/", "");
   const table = tables.get(slug) ?? slug.replace(/-/g, "_");
   return hasGrant(user, `browse_${table}`);
@@ -95,5 +101,44 @@ export async function loadMenu(user: AccessUser): Promise<NavGroup[]> {
       .filter((child): child is { href: string; label: string } => child != null);
     if (nested.length) groups.push({ title: item.title, items: nested });
   }
-  return groups.filter((group) => group.title !== "Dashboard");
+  const visible = groups.filter((group) => group.title !== "Dashboard");
+  if (canManageNotificationChannels(user)) {
+    const hasSettingsLink = visible.some((group) => group.items.some((item) => item.href === "/records/settings"));
+    if (!hasSettingsLink) {
+      const adminGroup = visible.find((group) => group.title.toLowerCase() === "administrative");
+      if (adminGroup) {
+        adminGroup.items.push({ href: "/records/settings", label: "Settings" });
+      } else {
+        visible.unshift({ title: "Administrative", items: [{ href: "/records/settings", label: "Settings" }] });
+      }
+    }
+  }
+  if (canManageJobPosts(user)) {
+    const hasJobPostsLink = visible.some((group) => group.items.some((item) => item.href === "/jobs"));
+    if (!hasJobPostsLink) {
+      const adminGroup = visible.find((group) => group.title.toLowerCase() === "administrative");
+      if (adminGroup) {
+        adminGroup.items.push({ href: "/jobs", label: "Job Posts" });
+      } else {
+        visible.unshift({ title: "Administrative", items: [{ href: "/jobs", label: "Job Posts" }] });
+      }
+    }
+  }
+  if (canAccessAgencyCandidateReport(user)) {
+    const hasAgencyReportLink = visible.some((group) =>
+      group.items.some((item) => item.href === "/reports/agency-candidate-list"),
+    );
+    if (!hasAgencyReportLink) {
+      const reportsGroup = visible.find((group) => group.title.toLowerCase() === "reports");
+      if (reportsGroup) {
+        reportsGroup.items.push({ href: "/reports/agency-candidate-list", label: "Agency Candidate List" });
+      } else {
+        visible.push({
+          title: "Reports",
+          items: [{ href: "/reports/agency-candidate-list", label: "Agency Candidate List" }],
+        });
+      }
+    }
+  }
+  return visible;
 }

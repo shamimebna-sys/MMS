@@ -176,6 +176,7 @@ const ITEM_ICON: Record<string, LucideIcon> = {
   Users: Users,
   Media: Images,
   Settings: Settings,
+  "Job Posts": Briefcase,
   // Site Monitor
   Categories: Tags,
   Pages: Files,
@@ -220,6 +221,7 @@ const ITEM_ICON: Record<string, LucideIcon> = {
   "Agency Panel / My Candidates": UserSearch,
   // Standalone
   Reports: ChartColumn,
+  "Agency Candidate List": FileSpreadsheet,
   Notifications: Bell,
 };
 
