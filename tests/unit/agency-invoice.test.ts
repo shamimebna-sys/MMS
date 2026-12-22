@@ -20,7 +20,7 @@ describe("agency invoice standard lines and role scoping", () => {
       "Medical Exams",
       "Doctor Stamps",
       "Hospital Health Certificate",
-      "Transfer (Airport)",
+      "Transfer",
       "New License Application Fee",
       "Medical Insurance & Employer's Liability Insurance",
       "ARC Immigration Registration",

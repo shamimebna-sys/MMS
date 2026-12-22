@@ -4,6 +4,7 @@ import { isImagePath } from "@/lib/media";
 import { saveWalletPaymentStateAction } from "@/app/(workspace)/wallet/actions";
 import { BreadFormShell } from "@/components/records/bread-form-shell";
 import { DefaultDateTimeInput } from "@/components/records/default-date-time-input";
+import { ListingPager } from "@/components/records/listing-frame";
 import { keepIdempotencyKey } from "@/lib/payment-idempotency";
 import { FormModal } from "@/components/records/form-modal";
 import { CreateSectionHeading } from "@/components/records/create-section";
@@ -93,17 +94,6 @@ export default async function WalletPage({
                       </option>
                     ))}
                   </select>
-                </label>
-                <label className="block">
-                  <span className="record-label">Euro Rate</span>
-                  <input
-                    name="exchange_rate"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    placeholder="Required for TAKA / BDT"
-                    className="control"
-                  />
                 </label>
                 <label className="block">
                   <span className="record-label">Payment Method</span>
@@ -252,7 +242,7 @@ export default async function WalletPage({
                   <td>
                     {entry.documentHref ? (
                       isImagePath(entry.documentHref) ? (
-                        <a href={entry.documentHref} target="_blank" rel="noreferrer">
+                        <a href={entry.documentHref} target="_blank" rel="noopener noreferrer">
                           <img
                             src={entry.documentHref}
                             alt="Payment document"
@@ -264,7 +254,7 @@ export default async function WalletPage({
                           href={entry.documentHref}
                           className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium text-blue-600 transition-colors hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300"
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           title="View document"
                         >
                           <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -298,36 +288,12 @@ export default async function WalletPage({
 
         {/* Pagination */}
         <div className="listing-pager">
-          <p className="listing-pager-meta">
-            {wallet.total === 0 ? (
-              "No results"
-            ) : (
-              <>
-                Showing {from}–{to} of {wallet.total}
-              </>
-            )}
-          </p>
-          <div className="flex items-center gap-2">
-            {wallet.page > 1 ? (
-              <Link
-                href={pageHref(wallet.page - 1, wallet.query, wallet.pageSize)}
-                className="listing-btn"
-              >
-                ← Previous
-              </Link>
-            ) : null}
-            <span className="listing-page-chip">
-              {wallet.page} / {pages}
-            </span>
-            {wallet.page < pages ? (
-              <Link
-                href={pageHref(wallet.page + 1, wallet.query, wallet.pageSize)}
-                className="listing-btn"
-              >
-                Next →
-              </Link>
-            ) : null}
-          </div>
+          <ListingPager
+            page={wallet.page}
+            pages={pages}
+            previousHref={wallet.page > 1 ? pageHref(wallet.page - 1, wallet.query, wallet.pageSize) : null}
+            nextHref={wallet.page < pages ? pageHref(wallet.page + 1, wallet.query, wallet.pageSize) : null}
+          />
         </div>
       </div>
     </section>

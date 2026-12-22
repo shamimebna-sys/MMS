@@ -1,4 +1,4 @@
-export const COMPANY_STATUS_OPTIONS = ["Active", "Pending", "Release", "Replace"] as const;
+export const COMPANY_STATUS_OPTIONS = ["Active", "Pending", "Release", "Replace", "Replaced"] as const;
 
 export type CompanyStatus = (typeof COMPANY_STATUS_OPTIONS)[number];
 

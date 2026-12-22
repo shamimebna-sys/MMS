@@ -7,22 +7,39 @@ import {
   isReplaceCompanyStatus,
   normalizeCompanyStatus,
 } from "@/lib/candidate-company-status";
-import type { FormField } from "@/server/bread-form";
+import type { FormChoice, FormField } from "@/server/bread-form";
 
 const LONG_LIST = 8;
 
 export function CandidateCompanyReplacementFields({
   companyStatusField,
   replacedByField,
+  isPositionScoped = false,
+  scopedCandidates = [],
+  scopeResetKey = 0,
 }: {
   companyStatusField: FormField;
   replacedByField: FormField;
+  isPositionScoped?: boolean;
+  scopedCandidates?: FormChoice[];
+  scopeResetKey?: number;
 }) {
   const [companyStatus, setCompanyStatus] = useState<string>(() => normalizeCompanyStatus(companyStatusField.value));
   const replaceEnabled = isReplaceCompanyStatus(companyStatus);
   const [replacedBy, setReplacedBy] = useState<string>(() =>
     replaceEnabled ? replacedByField.value.trim() : "",
   );
+  const canSelectReplacement = replaceEnabled || isPositionScoped;
+
+  const [prevResetKey, setPrevResetKey] = useState(scopeResetKey);
+  if (scopeResetKey !== prevResetKey) {
+    setPrevResetKey(scopeResetKey);
+    if (scopeResetKey > 0) {
+      setReplacedBy((prev) =>
+        prev && scopedCandidates.some((opt) => opt.value === prev) ? prev : "",
+      );
+    }
+  }
 
   function handleStatusChange(nextStatus: string) {
     setCompanyStatus(nextStatus);
@@ -31,9 +48,27 @@ export function CandidateCompanyReplacementFields({
     }
   }
 
+  function handleReplacedByChange(nextValue: string) {
+    setReplacedBy(nextValue);
+    if (nextValue && !isReplaceCompanyStatus(companyStatus)) {
+      setCompanyStatus("Replace");
+    }
+  }
+
   const statusOptions =
     companyStatusField.options.length > 0 ? companyStatusField.options : COMPANY_STATUS_SELECT_OPTIONS;
-  const useSearchable = replacedByField.options.length >= LONG_LIST;
+  const candidateOptions = isPositionScoped ? scopedCandidates : [];
+  const useSearchable = candidateOptions.length >= LONG_LIST;
+  const activeReplacedBy = canSelectReplacement ? replacedBy : "";
+  const emptyOptionLabel = !isPositionScoped
+    ? replaceEnabled
+      ? "Select a license position first"
+      : "— None —"
+    : candidateOptions.length === 0
+      ? "—"
+      : replaceEnabled
+        ? "Select replacement candidate"
+        : "— None —";
 
   return (
     <>
@@ -67,21 +102,21 @@ export function CandidateCompanyReplacementFields({
           ) : null}
         </label>
 
-        {!replaceEnabled ? (
+        {!canSelectReplacement ? (
           <input type="hidden" name="replaced_by_candidate_id" value="" />
         ) : null}
 
         {useSearchable ? (
           <RoleSelect
             id="field-replaced_by_candidate_id"
-            name={replaceEnabled ? "replaced_by_candidate_id" : "__replaced_by_candidate_id_disabled"}
-            options={replacedByField.options}
-            defaultValue={replaceEnabled ? replacedBy : ""}
-            value={replaceEnabled ? replacedBy : ""}
-            onValueChange={setReplacedBy}
-            disabled={!replaceEnabled}
+            name={canSelectReplacement ? "replaced_by_candidate_id" : "__replaced_by_candidate_id_disabled"}
+            options={candidateOptions}
+            defaultValue={activeReplacedBy}
+            value={activeReplacedBy}
+            onValueChange={handleReplacedByChange}
+            disabled={!canSelectReplacement}
             required={replaceEnabled}
-            emptyLabel={replaceEnabled ? "Select replacement candidate" : "— None —"}
+            emptyLabel={emptyOptionLabel}
             searchPlaceholder={`Search ${replacedByField.label.toLowerCase()}`}
             listLabel={replacedByField.label}
             emptyMessage={`No matching ${replacedByField.label.toLowerCase()}`}
@@ -90,15 +125,15 @@ export function CandidateCompanyReplacementFields({
         ) : (
           <select
             id="field-replaced_by_candidate_id"
-            name={replaceEnabled ? "replaced_by_candidate_id" : "__replaced_by_candidate_id_disabled"}
-            value={replaceEnabled ? replacedBy : ""}
-            onChange={(event) => setReplacedBy(event.target.value)}
-            disabled={!replaceEnabled}
+            name={canSelectReplacement ? "replaced_by_candidate_id" : "__replaced_by_candidate_id_disabled"}
+            value={activeReplacedBy}
+            onChange={(event) => handleReplacedByChange(event.target.value)}
+            disabled={!canSelectReplacement}
             required={replaceEnabled}
-            className={`control${!replaceEnabled ? " cursor-not-allowed opacity-60" : ""}`}
+            className={`control${!canSelectReplacement ? " cursor-not-allowed opacity-60" : ""}`}
           >
-            <option value="">{replaceEnabled ? "Select replacement candidate" : "— None —"}</option>
-            {replacedByField.options.map((option) => (
+            <option value="">{emptyOptionLabel}</option>
+            {candidateOptions.map((option) => (
               <option key={`replaced_by_candidate_id-${option.value}`} value={option.value}>
                 {option.label}
               </option>

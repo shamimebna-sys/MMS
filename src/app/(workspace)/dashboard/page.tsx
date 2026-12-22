@@ -317,7 +317,7 @@ export default async function DashboardPage() {
                       <td className="text-[13px] text-[#26364A]">{row.date || "—"}</td>
                       <td>
                         {row.file && mediaUrl(row.file) && isImagePath(row.file) ? (
-                          <a href={mediaUrl(row.file)} target="_blank" rel="noreferrer" title="View attachment" className="inline-block cursor-pointer">
+                          <a href={mediaUrl(row.file)} target="_blank" rel="noopener noreferrer" title="View attachment" className="inline-block cursor-pointer">
                             <img
                               src={mediaUrl(row.file)}
                               alt="Attachment"
@@ -329,7 +329,7 @@ export default async function DashboardPage() {
                             href={mediaUrl(row.file)}
                             className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium text-blue-600 transition-colors hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300"
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noopener noreferrer"
                             title="View attachment"
                           >
                             <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />

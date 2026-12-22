@@ -144,6 +144,72 @@ export function CandidateHistoryPanel({ histories }: { histories: CandidateHisto
           )}
         </div>
       </section>
+
+      <section className="record-card">
+        <div className="record-card-body">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="record-section-title">Result History</h2>
+              <p className="record-section-copy">
+                Exams taken by this candidate along with scores, result, and publish status.
+              </p>
+            </div>
+            <span className="text-[12px] font-medium text-[var(--rc-muted)]">
+              {histories.examResults.length} record(s)
+            </span>
+          </div>
+
+          {histories.examResults.length === 0 ? (
+            <p className="mt-4 text-[13px] text-[var(--rc-muted)]">No exam results recorded yet.</p>
+          ) : (
+            <div className="listing-table-wrap mt-4">
+              <table className="listing-table">
+                <thead>
+                  <tr>
+                    <th>Exam</th>
+                    <th>Date &amp; Time</th>
+                    <th className="text-center">Abroad Ex</th>
+                    <th className="text-center">Local Ex</th>
+                    <th className="text-center">BL</th>
+                    <th className="text-center">Skill</th>
+                    <th className="text-center">English</th>
+                    <th>Result</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {histories.examResults.map((entry) => {
+                    const statusUpper = entry.status.toUpperCase();
+                    const statusLabel =
+                      statusUpper === "A" ? "Published" : statusUpper === "P" || !statusUpper ? "Pending" : entry.status;
+                    return (
+                      <tr key={entry.id}>
+                        <td className="font-medium text-foreground">
+                          {entry.examId != null ? (
+                            <Link href={`/records/exam-results?exam=${entry.examId}`} className="listing-id">
+                              {entry.examName}
+                            </Link>
+                          ) : (
+                            entry.examName
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap font-mono text-[12px]">{entry.examDateTime}</td>
+                        <td className="text-center tabular-nums">{entry.abroadEx ?? "—"}</td>
+                        <td className="text-center tabular-nums">{entry.localEx ?? "—"}</td>
+                        <td className="text-center tabular-nums">{entry.bl ?? "—"}</td>
+                        <td className="text-center tabular-nums">{entry.skill ?? "—"}</td>
+                        <td className="text-center tabular-nums">{entry.english ?? "—"}</td>
+                        <td className="font-medium text-foreground">{entry.result || "—"}</td>
+                        <td>{statusLabel}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

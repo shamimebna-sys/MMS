@@ -26,7 +26,8 @@ const JOB_DATES_LATERAL_SQL = `
   LEFT JOIN LATERAL (
     SELECT
       NULLIF(btrim(al.metadata->>'startDate'), '') AS start_date,
-      NULLIF(btrim(al.metadata->>'expiredDate'), '') AS expired_date
+      NULLIF(btrim(al.metadata->>'expiredDate'), '') AS expired_date,
+      al.created_at AS published_at
     FROM audit_logs al
     WHERE al.entity_type = 'class_groups'
       AND al.entity_id = g.id::text
@@ -84,10 +85,11 @@ export async function loadPublicHome(): Promise<PublicHome> {
               meta.start_date, meta.expired_date
        FROM class_groups g
        ${JOB_DATES_LATERAL_SQL}
-       WHERE btrim(coalesce(g.name, '')) <> '' AND (g.status IS NULL OR btrim(g.status) LIKE 'A%')
-       ORDER BY
-         CASE WHEN meta.expired_date ~ '^\\d{4}-\\d{2}-\\d{2}$' AND meta.expired_date < $1 THEN 1 ELSE 0 END ASC,
-         g.id DESC
+       WHERE meta.published_at IS NOT NULL
+         AND btrim(coalesce(g.name, '')) <> ''
+         AND (g.status IS NULL OR btrim(g.status) LIKE 'A%')
+         AND (meta.expired_date IS NULL OR NOT (meta.expired_date ~ '^\\d{4}-\\d{2}-\\d{2}$' AND meta.expired_date < $1))
+       ORDER BY COALESCE(meta.published_at, g.created_at) DESC NULLS LAST, g.id DESC
        LIMIT 6`,
       [today],
     ),
@@ -99,10 +101,7 @@ export async function loadPublicHome(): Promise<PublicHome> {
     employers: row.employers,
     selected: row.selected,
     posts: (posts.rows as PublicPost[]).map((post) => ({ ...post, excerpt: plain(post.excerpt), body: plain(post.body), image: post.image ?? "" })),
-    hotJobs: sortPublicJobsActiveFirst(
-      jobs.rows.map((r) => mapPublicJob(r, today)),
-      today,
-    ),
+    hotJobs: jobs.rows.map((r) => mapPublicJob(r, today)),
   };
 }
 

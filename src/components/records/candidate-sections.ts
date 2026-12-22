@@ -43,7 +43,7 @@ export const CANDIDATE_CREATE_SECTIONS: readonly CandidateSection[] = [
     key: "relations",
     title: "Agent & Business Relations",
     description: "Agent, group, agency, company, and position links.",
-    names: ["agent_id", "sub_agent_id", "class_group_id", "agencier_id", "companier_id", "position_id", "company_status", "replaced_by_candidate_id"],
+    names: ["agent_id", "sub_agent_id", "class_group_id", "applied_position", "agencier_id", "companier_id", "position_id", "company_status", "replaced_by_candidate_id"],
   },
   {
     key: "experience",

@@ -31,6 +31,7 @@ export type AgencyInvoiceFormValues = {
   service: string;
   status: string;
   countryId: string;
+  countryIds: string[];
   candidateIds: string[];
   lines: AgencyInvoiceLineDraft[];
 };
@@ -52,6 +53,22 @@ function cleanNumStr(value: unknown): string {
   const num = Number(raw);
   if (!Number.isFinite(num) || num <= 0) return "";
   return String(num);
+}
+
+function parseCountryIds(rawIds: string | null | undefined, fallbackId: number | null | undefined): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of String(rawIds ?? "").split(",")) {
+    const clean = part.trim();
+    if (/^[1-9]\d*$/.test(clean) && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  if (out.length === 0 && fallbackId != null && Number.isInteger(fallbackId) && fallbackId > 0) {
+    out.push(String(fallbackId));
+  }
+  return out;
 }
 
 function defaultStandardLines(): AgencyInvoiceLineDraft[] {
@@ -119,6 +136,7 @@ export async function loadAgencyInvoiceFormData(
         service: "New",
         status: "A",
         countryId: "",
+        countryIds: [],
         candidateIds: [],
         lines: defaultStandardLines(),
       },
@@ -138,6 +156,7 @@ export async function loadAgencyInvoiceFormData(
       service: string | null;
       status: string | null;
       country_id: number | null;
+      country_ids: string | null;
     }>(
       `SELECT id,
               invoice_no,
@@ -146,7 +165,8 @@ export async function loadAgencyInvoiceFormData(
               owner_name,
               service,
               btrim(COALESCE(status, 'A')) AS status,
-              country_id
+              country_id,
+              country_ids
        FROM invoices
        WHERE id = $1 AND agenciers_id = $2
        LIMIT 1`,
@@ -162,11 +182,13 @@ export async function loadAgencyInvoiceFormData(
   const inv = invRes.rows[0];
   if (!inv) return null;
 
+  const countryIds = parseCountryIds(inv.country_ids, inv.country_id);
+
   const lines = defaultStandardLines();
   const byDesc = new Map(lines.map((row, idx) => [row.description.toLowerCase(), idx]));
   for (const stored of storedLines) {
     const key = stored.description.trim().toLowerCase();
-    const matchIdx = byDesc.get(key);
+    const matchIdx = byDesc.get(key) ?? (key === "transfer (airport)" ? byDesc.get("transfer") : undefined);
     if (matchIdx != null) {
       lines[matchIdx] = {
         ...lines[matchIdx]!,
@@ -185,7 +207,8 @@ export async function loadAgencyInvoiceFormData(
       ownerName: text(inv.owner_name),
       service: text(inv.service) || "New",
       status: text(inv.status) || "A",
-      countryId: inv.country_id != null ? String(inv.country_id) : "",
+      countryId: countryIds[0] ?? "",
+      countryIds,
       candidateIds: invCandRes.rows.map((r) => String(r.candidate_id)),
       lines,
     },
@@ -224,7 +247,23 @@ export async function saveAgencyInvoiceForm(
   if (!issueDate) throw new Error("Issue Date is required.");
 
   const companierId = optionalInt(formData.get("companier_id"));
-  const countryId = optionalInt(formData.get("country_id"));
+  const rawCountryIds = formData
+    .getAll("country_ids")
+    .flatMap((v) => text(v).split(","))
+    .map((v) => v.trim())
+    .filter((v) => /^[1-9]\d*$/.test(v));
+  const fallbackCountryId = optionalInt(formData.get("country_id"));
+  const parsedCountryIds = Array.from(
+    new Set(
+      rawCountryIds.length > 0
+        ? rawCountryIds.map((v) => Number(v))
+        : fallbackCountryId != null
+          ? [fallbackCountryId]
+          : [],
+    ),
+  );
+  const countryId = parsedCountryIds[0] ?? null;
+  const countryIdsText = parsedCountryIds.length > 0 ? parsedCountryIds.join(",") : null;
   const ownerName = text(formData.get("owner_name")) || null;
   const service = text(formData.get("service")) || "New";
   const status = text(formData.get("status")) || "A";
@@ -289,12 +328,12 @@ export async function saveAgencyInvoiceForm(
       const bank = agRes.rows[0];
       const inserted = await client.query<{ id: number }>(
         `INSERT INTO invoices (
-           invoice_no, issue_date, agenciers_id, companier_id, owner_name, service, status, country_id,
+           invoice_no, issue_date, agenciers_id, companier_id, owner_name, service, status, country_id, country_ids,
            bank_account_name, bank_account_no, bank_name, bank_branch_name, bank_swift_no, bank_iban_no,
            created_at, updated_at
          ) VALUES (
-           $1, $2::date, $3, $4, $5, $6, $7, $8,
-           $9, $10, $11, $12, $13, $14,
+           $1, $2::date, $3, $4, $5, $6, $7, $8, $9,
+           $10, $11, $12, $13, $14, $15,
            NOW(), NOW()
          ) RETURNING id`,
         [
@@ -306,6 +345,7 @@ export async function saveAgencyInvoiceForm(
           service,
           status,
           countryId,
+          countryIdsText,
           bank?.bank_account_name ?? null,
           bank?.bank_account_no ?? null,
           bank?.bank_name ?? null,
@@ -325,10 +365,11 @@ export async function saveAgencyInvoiceForm(
              service = $5,
              status = $6,
              country_id = $7,
+             country_ids = $8,
              updated_at = NOW()
-         WHERE id = $8 AND agenciers_id = $9
+         WHERE id = $9 AND agenciers_id = $10
          RETURNING id`,
-        [invoiceNo, issueDate, companierId, ownerName, service, status, countryId, id, agencyId],
+        [invoiceNo, issueDate, companierId, ownerName, service, status, countryId, countryIdsText, id, agencyId],
       );
       if ((updated.rowCount ?? 0) === 0) {
         throw new Error("You cannot edit this invoice.");

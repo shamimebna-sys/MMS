@@ -9,9 +9,10 @@ import { loginDestination } from "@/lib/candidate-access";
 import { retainPassportHistory } from "@/lib/candidate-passport";
 import { prisma } from "@/lib/db";
 import { isJobPostExpired, JOB_POST_EXPIRED_MESSAGE, parseOptionalJobId } from "@/lib/job-posts";
-import { assignLegacyCandidateCode, lockedAgentPrefix } from "@/lib/legacy-candidate-code";
-import { AGENT_REQUIRED_MESSAGE, parseCandidateRegistrationFormData } from "@/lib/registration";
+import { CANDIDATE_PENDING_STATUS } from "@/lib/candidate-registration-review";
+import { parseCandidateRegistrationFormData } from "@/lib/registration";
 import { writeAudit } from "@/server/audit";
+import { notifyPendingRegistration } from "@/server/candidate-registration-review";
 import { requestIp } from "@/server/current-user";
 import { withPgTransaction } from "@/server/payment-ledger";
 import { deleteStoredFile, storeCandidateCvUpload } from "@/server/uploads";
@@ -58,19 +59,6 @@ export async function registerAction(
         throw new Error("An account with this email already exists.");
       }
 
-      const agentRes = await db.query<{ id: number }>(
-        `SELECT id
-         FROM agents
-         WHERE id = $1
-           AND deleted_at IS NULL
-           AND (status IS NULL OR btrim(status) = '' OR btrim(status) = 'A')
-         LIMIT 1`,
-        [input.agentId],
-      );
-      if (agentRes.rows.length === 0) {
-        throw new Error(AGENT_REQUIRED_MESSAGE);
-      }
-
       const roleRes = await db.query<{ id: number }>(
         `SELECT id FROM roles WHERE name = 'Candidate' LIMIT 1`,
       );
@@ -108,7 +96,6 @@ export async function registerAction(
       }
 
       await retainPassportHistory(db, input.passportNo, null);
-      await lockedAgentPrefix(db, input.agentId);
 
       const candRes = await db.query<{ id: number }>(
         `INSERT INTO candidates (
@@ -118,7 +105,7 @@ export async function registerAction(
          ) VALUES (
            $1, $2, $3, $4, $5::date, $6,
            $7, $8, $9, $10,
-           $11, $12, $13, 'Bangladesh', 'A', NOW(), NOW()
+           NULL, $11, $12, 'Bangladesh', $13, NOW(), NOW()
          ) RETURNING id`,
         [
           input.name,
@@ -131,13 +118,12 @@ export async function registerAction(
           input.email,
           input.presentAddress,
           input.permanentAddress,
-          input.agentId,
           validJobId,
           storedCv?.path ?? null,
+          CANDIDATE_PENDING_STATUS,
         ],
       );
       const candidateId = Number(candRes.rows[0].id);
-      await assignLegacyCandidateCode(db, candidateId, input.agentId);
 
       const userRes = await db.query<{ id: number }>(
         `INSERT INTO users (
@@ -153,6 +139,13 @@ export async function registerAction(
           `UPDATE stored_files SET owner_id = $1, created_by = $2 WHERE id = $3`,
           [String(candidateId), userId, storedCv.id],
         );
+      }
+
+      try {
+        await notifyPendingRegistration(db, { id: candidateId, name: input.name });
+      } catch (notifyError) {
+        console.error("[register] Failed to insert pending registration notification:", notifyError);
+        throw notifyError;
       }
 
       return {
@@ -177,7 +170,7 @@ export async function registerAction(
     action: "register",
     entityType: "candidates",
     entityId: String(createdCandidateId),
-    metadata: { role: "Candidate", agentId: input.agentId, jobId: linkedJobId, cvFileId: storedCv?.id ?? null, email: input.email },
+    metadata: { role: "Candidate", status: CANDIDATE_PENDING_STATUS, jobId: linkedJobId, cvFileId: storedCv?.id ?? null, email: input.email },
     ip,
   });
 

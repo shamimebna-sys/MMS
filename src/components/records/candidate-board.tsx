@@ -21,6 +21,7 @@ function queryString(filters: CandidateFilters, page: number): string {
   if (filters.agency) params.set("agency", filters.agency);
   if (filters.company) params.set("company", filters.company);
   if (filters.position) params.set("position", filters.position);
+  if (filters.status) params.set("status", filters.status);
   if (page > 1) params.set("page", String(page));
   const text = params.toString();
   return text ? `?${text}` : "";
@@ -193,6 +194,7 @@ export function CandidateBoard({
   showGroupAndAgent = true,
   canSwitchAgents = false,
   canViewOwnAgentPdf = false,
+  pendingCount = 0,
   saved,
 }: {
   rows: CandidateRow[];
@@ -213,12 +215,14 @@ export function CandidateBoard({
   showGroupAndAgent?: boolean;
   canSwitchAgents?: boolean;
   canViewOwnAgentPdf?: boolean;
+  pendingCount?: number;
   saved?: string;
 }) {
   const from = total === 0 ? 0 : (page - 1) * CANDIDATE_PAGE_SIZE + 1;
   const to = Math.min(page * CANDIDATE_PAGE_SIZE, total);
   const pages = Math.max(1, Math.ceil(total / CANDIDATE_PAGE_SIZE));
   const notice = savedNotice("Candidates", saved);
+  const isPendingFilter = (filters.status ?? "").trim().toUpperCase() === "P";
   const filtered = Boolean(
     filters.q ||
       (filters.field && filters.field !== "name") ||
@@ -226,8 +230,13 @@ export function CandidateBoard({
       filters.agent ||
       filters.agency ||
       filters.company ||
-      filters.position,
+      filters.position ||
+      isPendingFilter,
   );
+
+  const visibleColumns = showGroupAndAgent
+    ? COLUMNS
+    : COLUMNS.filter(([label]) => label !== "Agent" && label !== "Group");
 
   return (
     <ListingShell
@@ -235,17 +244,22 @@ export function CandidateBoard({
       description={listingDescription("candidates", "Candidates")}
       count={listingCountLabel("Candidates", from, to, total)}
       notice={
-        notice || activeGroupLabel || (canSwitchAgents && options.agents.length > 0) || (!canSwitchAgents && canViewOwnAgentPdf) ? (
+        notice || activeGroupLabel || pendingCount > 0 || isPendingFilter ? (
           <div className="flex flex-col gap-2">
             {notice ? <p className="record-success" role="status">{notice}</p> : null}
-            {(canSwitchAgents && options.agents.length > 0) || (!canSwitchAgents && canViewOwnAgentPdf) ? (
+            {pendingCount > 0 || isPendingFilter ? (
               <div className="flex flex-wrap items-center justify-center gap-2">
-                <AgentPdfControl
-                  agents={canSwitchAgents ? options.agents : []}
-                  initialAgentId={canSwitchAgents ? filters.agent : ""}
-                  canSwitchAgents={canSwitchAgents}
-                  canViewOwnPdf={canViewOwnAgentPdf}
-                />
+                <Link
+                  href={isPendingFilter ? "/records/candidates" : "/records/candidate-approval"}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold transition-colors ${
+                    isPendingFilter
+                      ? "border-[#C5A059] bg-[#0F172A] !text-[#F8E7C1]"
+                      : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                  }`}
+                >
+                  <span>Pending ({pendingCount.toLocaleString()})</span>
+                  {isPendingFilter ? <span className="text-[11px] opacity-80">× Clear</span> : null}
+                </Link>
               </div>
             ) : null}
             {activeGroupLabel ? (
@@ -269,11 +283,27 @@ export function CandidateBoard({
         ) : null
       }
       action={
-        canCreate ? (
-          <Link href={`/records/candidates${queryString(filters, page)}${queryString(filters, page) ? "&" : "?"}create=1`} scroll={false} className="listing-cta">
-            <Plus className="h-4 w-4" />
-            {addLabel("Candidates")}
-          </Link>
+        (canSwitchAgents && options.agents.length > 0) || (!canSwitchAgents && canViewOwnAgentPdf) || canCreate ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {(canSwitchAgents && options.agents.length > 0) || (!canSwitchAgents && canViewOwnAgentPdf) ? (
+              <AgentPdfControl
+                agents={canSwitchAgents ? options.agents : []}
+                initialAgentId={canSwitchAgents ? filters.agent : ""}
+                canSwitchAgents={canSwitchAgents}
+                canViewOwnPdf={canViewOwnAgentPdf}
+              />
+            ) : null}
+            {canCreate ? (
+              <Link
+                href={`/records/candidates${queryString(filters, page)}${queryString(filters, page) ? "&" : "?"}create=1`}
+                scroll={false}
+                className="listing-cta"
+              >
+                <Plus className="h-4 w-4" />
+                {addLabel("Candidates")}
+              </Link>
+            ) : null}
+          </div>
         ) : null
       }
       toolbar={
@@ -350,13 +380,13 @@ export function CandidateBoard({
     >
       <table className={`listing-table ${styles.table}`}>
         <colgroup>
-          {COLUMNS.map(([label, column]) => (
+          {visibleColumns.map(([label, column]) => (
             <col key={label} className={column} />
           ))}
         </colgroup>
         <thead>
           <tr>
-            {COLUMNS.map(([label]) => (
+            {visibleColumns.map(([label]) => (
               <th key={label} scope="col" title={label}>
                 {label}
               </th>
@@ -366,7 +396,7 @@ export function CandidateBoard({
         <tbody>
           {rows.length === 0 ? (
             <tr>
-              <td className="listing-empty-cell" colSpan={COLUMNS.length}>
+              <td className="listing-empty-cell" colSpan={visibleColumns.length}>
                 <p className="text-[13px] font-medium text-[var(--listing-muted)]">No candidates found</p>
                 <p className="mt-1 text-[12px] text-[var(--listing-faint)]">
                   {filters.q ? "Try adjusting your search terms." : "No candidates match your current filters."}
@@ -402,12 +432,16 @@ export function CandidateBoard({
               <td>
                 <BoardBadge value={statusLabel(row.status) || row.status || "—"} />
               </td>
-              <td>
-                <CellValue value={row.agentLabel} lines={2} />
-              </td>
-              <td>
-                <CellValue value={row.groupLabel} lines={2} />
-              </td>
+              {showGroupAndAgent ? (
+                <>
+                  <td>
+                    <CellValue value={row.agentLabel} lines={2} />
+                  </td>
+                  <td>
+                    <CellValue value={row.groupLabel} lines={2} />
+                  </td>
+                </>
+              ) : null}
               <td>
                 <CellValue value={row.agencyName} lines={2} />
               </td>

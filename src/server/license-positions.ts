@@ -113,12 +113,16 @@ export async function assertCandidatePositionQuota(
     companierId: number | null;
     positionId: number | null;
     candidateId: number | null;
+    replacedByCandidateId?: number | null;
     status: string | null;
   },
 ): Promise<void> {
   if (input.companierId == null || input.positionId == null) return;
   if (input.companierId <= 0 || input.positionId <= 0) return;
   if ((input.status ?? "A").trim().toUpperCase() === "I") return;
+  const excludeIds = [input.candidateId, input.replacedByCandidateId].filter(
+    (v): v is number => v != null && Number.isInteger(v) && v > 0,
+  );
 
   const [quotaRes, anyRes, assignedRes, posRes] = await Promise.all([
     db.query<{ total_quota: string }>(
@@ -142,13 +146,54 @@ export async function assertCandidatePositionQuota(
     ),
     db.query<{ cnt: string }>(
       `SELECT COUNT(*)::text AS cnt
-       FROM candidates
-       WHERE deleted_at IS NULL
-         AND companier_id = $1
-         AND position_id = $2
-         AND btrim(COALESCE(status, 'A')) <> 'I'
-         AND ($3::int IS NULL OR id <> $3::int)`,
-      [input.companierId, input.positionId, input.candidateId],
+       FROM candidates c
+       WHERE c.deleted_at IS NULL
+         AND c.companier_id = $1
+         AND c.position_id = $2
+         AND btrim(COALESCE(c.status, 'A')) <> 'I'
+         AND UPPER(btrim(COALESCE(c.company_status, ''))) <> 'REPLACED'
+         AND NOT EXISTS (
+           SELECT 1
+           FROM candidates rep
+           WHERE rep.deleted_at IS NULL
+             AND rep.companier_id = c.companier_id
+             AND rep.position_id = c.position_id
+             AND rep.replaced_by_candidate_id = c.id
+             AND btrim(COALESCE(rep.status, 'A')) <> 'I'
+         )
+         AND NOT EXISTS (
+           SELECT 1
+           FROM audit_logs al
+           WHERE al.entity_type = 'candidates'
+             AND al.action = 'candidate_replacement'
+             AND COALESCE(al.metadata->>'companierId', '') = c.companier_id::text
+             AND COALESCE(al.metadata->>'positionId', '') = c.position_id::text
+             AND (
+               CASE
+                 WHEN COALESCE(al.metadata->>'mapping', '') = 'old_replaced_by_new'
+                   THEN COALESCE(al.metadata->>'replacedCandidateId', '')
+                 ELSE COALESCE(al.metadata->>'replacementCandidateId', '')
+               END
+             ) = c.id::text
+             AND NOT EXISTS (
+               SELECT 1
+               FROM audit_logs al_newer
+               WHERE al_newer.entity_type = 'candidates'
+                 AND al_newer.action = 'candidate_replacement'
+                 AND COALESCE(al_newer.metadata->>'companierId', '') = c.companier_id::text
+                 AND COALESCE(al_newer.metadata->>'positionId', '') = c.position_id::text
+                 AND (al_newer.created_at, al_newer.id) > (al.created_at, al.id)
+                 AND (
+                   CASE
+                     WHEN COALESCE(al_newer.metadata->>'mapping', '') = 'old_replaced_by_new'
+                       THEN COALESCE(al_newer.metadata->>'replacementCandidateId', '')
+                     ELSE COALESCE(al_newer.metadata->>'replacedCandidateId', '')
+                   END
+                 ) = c.id::text
+             )
+         )
+         AND (CARDINALITY($3::int[]) = 0 OR c.id <> ALL($3::int[]))`,
+      [input.companierId, input.positionId, excludeIds],
     ),
     db.query<{ title: string | null }>(`SELECT title FROM positions WHERE id = $1 LIMIT 1`, [input.positionId]),
   ]);
@@ -164,12 +209,12 @@ export async function assertCandidatePositionQuota(
 
 export type AssignedCandidateBrief = {
   id: number;
-  code: string;
   name: string;
   passportNo: string;
-  mobile: string;
+  arcNo: string;
+  visaMp: string;
+  flightDate: string;
   status: string;
-  agentName: string;
 };
 
 export type CompanyLicensePositionSummary = {
@@ -184,6 +229,7 @@ export type CompanyLicensePositionSummary = {
 export type CompanyLicenseSummary = {
   id: number;
   licenseNo: string;
+  ame: string;
   status: string;
   startDate: string;
   expireDate: string;
@@ -230,6 +276,7 @@ export async function loadCompanyLicensesPanelData(companyId: number): Promise<C
     pool.query<{
       id: number;
       license_no: string | null;
+      ame: string | null;
       status: string | null;
       start_date: string | null;
       expire_date: string | null;
@@ -237,6 +284,7 @@ export async function loadCompanyLicensesPanelData(companyId: number): Promise<C
     }>(
       `SELECT id,
               license_no,
+              COALESCE(ame, '') AS ame,
               btrim(COALESCE(status, 'A')) AS status,
               COALESCE(to_char(license_start_date, 'YYYY-MM-DD'), '') AS start_date,
               COALESCE(to_char(license_expire_date, 'YYYY-MM-DD'), '') AS expire_date,
@@ -248,28 +296,68 @@ export async function loadCompanyLicensesPanelData(companyId: number): Promise<C
     ),
     pool.query<{
       id: number;
-      code: string | null;
       name: string | null;
       passport_no: string | null;
-      mobile: string | null;
+      arc_no: string | null;
+      visa_mp: string | null;
+      flight_date: string | null;
       status: string | null;
       position_id: string | null;
-      agent_name: string | null;
     }>(
       `SELECT c.id,
-              c.code,
               c.name,
               c.passport_no,
-              c.mobile,
+              COALESCE((SELECT arc_number FROM arcs WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1), '') AS arc_no,
+              COALESCE((SELECT visa_mp_no FROM visa_immigrations WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1), '') AS visa_mp,
+              COALESCE((SELECT to_char(flight_date, 'YYYY-MM-DD') FROM flight_schedules WHERE candidate_id = c.id ORDER BY id DESC LIMIT 1), '') AS flight_date,
               btrim(COALESCE(c.status, 'A')) AS status,
-              c.position_id::text AS position_id,
-              COALESCE(a.name, '') AS agent_name
+              c.position_id::text AS position_id
        FROM candidates c
-       LEFT JOIN agents a ON a.id = c.agent_id
        WHERE c.deleted_at IS NULL
          AND c.companier_id = $1
          AND c.position_id IS NOT NULL
          AND btrim(COALESCE(c.status, 'A')) <> 'I'
+         AND UPPER(btrim(COALESCE(c.company_status, ''))) <> 'REPLACED'
+         AND NOT EXISTS (
+           SELECT 1
+           FROM candidates rep
+           WHERE rep.deleted_at IS NULL
+             AND rep.companier_id = c.companier_id
+             AND rep.position_id = c.position_id
+             AND rep.replaced_by_candidate_id = c.id
+             AND btrim(COALESCE(rep.status, 'A')) <> 'I'
+         )
+         AND NOT EXISTS (
+           SELECT 1
+           FROM audit_logs al
+           WHERE al.entity_type = 'candidates'
+             AND al.action = 'candidate_replacement'
+             AND COALESCE(al.metadata->>'companierId', '') = c.companier_id::text
+             AND COALESCE(al.metadata->>'positionId', '') = c.position_id::text
+             AND (
+               CASE
+                 WHEN COALESCE(al.metadata->>'mapping', '') = 'old_replaced_by_new'
+                   THEN COALESCE(al.metadata->>'replacedCandidateId', '')
+                 ELSE COALESCE(al.metadata->>'replacementCandidateId', '')
+               END
+             ) = c.id::text
+             AND NOT EXISTS (
+               SELECT 1
+               FROM audit_logs al_newer
+               WHERE al_newer.entity_type = 'candidates'
+                 AND al_newer.action = 'candidate_replacement'
+                 AND COALESCE(al_newer.metadata->>'companierId', '') = c.companier_id::text
+                 AND COALESCE(al_newer.metadata->>'positionId', '') = c.position_id::text
+                 AND (al_newer.created_at, al_newer.id) > (al.created_at, al.id)
+                 AND (
+                   CASE
+                     WHEN COALESCE(al_newer.metadata->>'mapping', '') = 'old_replaced_by_new'
+                       THEN COALESCE(al_newer.metadata->>'replacementCandidateId', '')
+                     ELSE COALESCE(al_newer.metadata->>'replacedCandidateId', '')
+                   END
+                 ) = c.id::text
+             )
+         )
        ORDER BY c.id DESC`,
       [companyId],
     ),
@@ -285,12 +373,12 @@ export async function loadCompanyLicensesPanelData(companyId: number): Promise<C
     const list = candidatesByPos.get(posId) ?? [];
     list.push({
       id: Number(row.id),
-      code: text(row.code),
       name: text(row.name) || `Candidate #${row.id}`,
       passportNo: text(row.passport_no),
-      mobile: text(row.mobile),
+      arcNo: text(row.arc_no),
+      visaMp: text(row.visa_mp),
+      flightDate: text(row.flight_date),
       status: statusLabel,
-      agentName: text(row.agent_name),
     });
     candidatesByPos.set(posId, list);
   }
@@ -347,6 +435,7 @@ export async function loadCompanyLicensesPanelData(companyId: number): Promise<C
     licenses: licensesRes.rows.map((row) => ({
       id: Number(row.id),
       licenseNo: text(row.license_no) || `#${row.id}`,
+      ame: text(row.ame),
       status: text(row.status) === "I" ? "Inactive" : "Active",
       startDate: text(row.start_date),
       expireDate: text(row.expire_date),

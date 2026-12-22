@@ -24,11 +24,12 @@ vi.mock("@/server/audit", () => ({
 
 describe("candidate Company Status and conditional Replaced by validation", () => {
   it("exposes the exact 4 Company Status options and normalizes case", () => {
-    expect(COMPANY_STATUS_OPTIONS).toEqual(["Active", "Pending", "Release", "Replace"]);
+    expect(COMPANY_STATUS_OPTIONS).toEqual(["Active", "Pending", "Release", "Replace", "Replaced"]);
     expect(normalizeCompanyStatus("active")).toBe("Active");
     expect(normalizeCompanyStatus("PENDING")).toBe("Pending");
     expect(normalizeCompanyStatus(" Release ")).toBe("Release");
     expect(normalizeCompanyStatus("replace")).toBe("Replace");
+    expect(normalizeCompanyStatus("replaced")).toBe("Replaced");
     expect(normalizeCompanyStatus("")).toBe("");
     expect(isReplaceCompanyStatus("Replace")).toBe(true);
     expect(isReplaceCompanyStatus("Active")).toBe(false);

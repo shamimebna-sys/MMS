@@ -19,7 +19,7 @@ export function FileValue({ value, className = "h-16 w-12 rounded-lg object-cove
               key={file.path}
               href={href}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               title={label}
               className="group inline-grid cursor-pointer gap-1 text-xs"
             >
@@ -38,7 +38,7 @@ export function FileValue({ value, className = "h-16 w-12 rounded-lg object-cove
             key={file.path}
             href={href}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             title={label}
             className="inline-flex max-w-full cursor-pointer items-center gap-1.5 font-medium text-blue-600 transition-colors hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300"
           >

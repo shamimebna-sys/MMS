@@ -41,8 +41,35 @@ function roleIsActive(user: AccessUser): boolean {
  * A stored grant cannot widen that matrix.
  */
 export function canCandidateAction(user: AccessUser, action: CandidateAction): boolean {
-  if (!roleIsActive(user) || !hasFullAccess(user)) return false;
-  return action === "add" || action === "edit" || action === "approve";
+  if (!roleIsActive(user)) return false;
+  if (hasFullAccess(user)) {
+    return action === "add" || action === "edit" || action === "approve";
+  }
+  if (user.roleName === "Agent") {
+    return user.agentId != null && user.agentId > 0 && action === "add";
+  }
+  if (user.roleName === "Agency" || user.roleName === "Agencier") {
+    const hasParty = (user.agencierId != null && user.agencierId > 0) || (user.agentId != null && user.agentId > 0);
+    if (!hasParty) return false;
+    if (action === "add") return true;
+    if (action === "edit") return user.permissions.includes("edit_candidates");
+  }
+  return false;
+}
+
+const AGENCY_COMPANY_PERMISSION_KEYS = new Set([
+  "browse_companiers",
+  "read_companiers",
+  "add_companiers",
+  "edit_companiers",
+  "delete_companiers",
+]);
+
+function canAgencyCompanyPermission(user: AccessUser, key: string): boolean {
+  if (!roleIsActive(user)) return false;
+  if (user.roleName !== "Agency" && user.roleName !== "Agencier") return false;
+  if (!AGENCY_COMPANY_PERMISSION_KEYS.has(key)) return false;
+  return (user.agencierId != null && user.agencierId > 0) || (user.agentId != null && user.agentId > 0);
 }
 
 export function hasPermission(user: AccessUser, key: string): boolean {
@@ -50,6 +77,7 @@ export function hasPermission(user: AccessUser, key: string): boolean {
   const candidateAction = CANDIDATE_ACTION_KEYS[key];
   if (candidateAction) return canCandidateAction(user, candidateAction);
   if (hasFullAccess(user)) return true;
+  if (canAgencyCompanyPermission(user, key)) return true;
   return user.permissions.includes(key);
 }
 

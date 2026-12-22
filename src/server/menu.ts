@@ -1,5 +1,8 @@
 import { canAccessAgencyCandidateReport } from "@/lib/agency-candidate-report";
+import { canAccessAgencyInvoiceReport } from "@/lib/agency-invoice-report";
+import { canAccessCompanyLicenseOccupancyReport } from "@/lib/company-license-occupancy";
 import { hasGrant, type AccessUser } from "@/lib/auth/permissions";
+import { CANDIDATE_PENDING_STATUS, canReviewCandidateRegistrations } from "@/lib/candidate-registration-review";
 import { canManageJobPosts } from "@/lib/job-posts";
 import { canManageNotificationChannels } from "@/lib/notification-channels";
 import { pool } from "@/lib/db";
@@ -56,8 +59,10 @@ function hiddenGroup(title: string, user: AccessUser): boolean {
 function allowed(item: MenuRow, href: string, user: AccessUser, tables: Map<string, string>): boolean {
   if (href === "/dashboard" || href === "/profile" || href === "/wallet" || href.endsWith("/new")) return true;
   if (href === "/records/settings" && canManageNotificationChannels(user)) return true;
+  if (href === "/records/candidate-approval" && canReviewCandidateRegistrations(user)) return true;
   if (href === "/jobs" && canManageJobPosts(user)) return true;
   if (href === "/reports/agency-candidate-list" && canAccessAgencyCandidateReport(user)) return true;
+  if (href === "/reports/company-license-occupancy" && canAccessCompanyLicenseOccupancyReport(user)) return true;
   const slug = href.replace("/records/", "");
   const table = tables.get(slug) ?? slug.replace(/-/g, "_");
   return hasGrant(user, `browse_${table}`);
@@ -102,6 +107,15 @@ export async function loadMenu(user: AccessUser): Promise<NavGroup[]> {
     if (nested.length) groups.push({ title: item.title, items: nested });
   }
   const visible = groups.filter((group) => group.title !== "Dashboard");
+  if (user.roleName === "Agency" || user.roleName === "Agencier") {
+    const hasCompaniesLink = visible.some((group) => group.items.some((item) => item.href === "/records/companiers"));
+    if (!hasCompaniesLink) {
+      const agencyGroup = visible.find((group) => group.title === "Agency Panel");
+      if (agencyGroup) {
+        agencyGroup.items.push({ href: "/records/companiers", label: "Companies" });
+      }
+    }
+  }
   if (canManageNotificationChannels(user)) {
     const hasSettingsLink = visible.some((group) => group.items.some((item) => item.href === "/records/settings"));
     if (!hasSettingsLink) {
@@ -137,6 +151,83 @@ export async function loadMenu(user: AccessUser): Promise<NavGroup[]> {
           title: "Reports",
           items: [{ href: "/reports/agency-candidate-list", label: "Agency Candidate List" }],
         });
+      }
+    }
+  }
+  if (canAccessCompanyLicenseOccupancyReport(user)) {
+    const hasOccupancyLink = visible.some((group) =>
+      group.items.some((item) => item.href === "/reports/company-license-occupancy"),
+    );
+    if (!hasOccupancyLink) {
+      const reportsGroup = visible.find((group) => group.title.toLowerCase() === "reports");
+      const occupancyItem = {
+        href: "/reports/company-license-occupancy",
+        label: "Company License Occupancy Report",
+      };
+      if (reportsGroup) {
+        reportsGroup.items.push(occupancyItem);
+      } else {
+        visible.push({
+          title: "Reports",
+          items: [occupancyItem],
+        });
+      }
+    }
+  }
+  if (canAccessAgencyInvoiceReport(user)) {
+    const hasAgencyInvoiceLink = visible.some((group) =>
+      group.items.some((item) => item.href === "/reports/agency-invoices"),
+    );
+    if (!hasAgencyInvoiceLink) {
+      const reportsGroup = visible.find((group) => group.title.toLowerCase() === "reports");
+      const agencyInvoiceItem = {
+        href: "/reports/agency-invoices",
+        label: "Agency Invoice Report",
+      };
+      if (reportsGroup) {
+        reportsGroup.items.push(agencyInvoiceItem);
+      } else {
+        visible.push({
+          title: "Reports",
+          items: [agencyInvoiceItem],
+        });
+      }
+    }
+  }
+  if (canReviewCandidateRegistrations(user)) {
+    const hasApprovalLink = visible.some((group) =>
+      group.items.some((item) => item.href === "/records/candidate-approval"),
+    );
+    if (!hasApprovalLink) {
+      let pendingCount = 0;
+      try {
+        const pendingRes = await pool.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count
+           FROM candidates
+           WHERE deleted_at IS NULL AND UPPER(btrim(COALESCE(status, ''))) = $1`,
+          [CANDIDATE_PENDING_STATUS],
+        );
+        pendingCount = Number(pendingRes.rows[0]?.count ?? 0);
+      } catch {
+        pendingCount = 0;
+      }
+      const approvalItem = {
+        href: "/records/candidate-approval",
+        label: "Candidate Approval",
+        badge: pendingCount > 0 ? pendingCount : undefined,
+      };
+      const mgmtGroup = visible.find((group) => group.title.toLowerCase() === "management");
+      if (mgmtGroup) {
+        const candidatesIdx = mgmtGroup.items.findIndex((item) => item.href === "/records/candidates");
+        const paymentIdx = mgmtGroup.items.findIndex((item) => item.href === "/records/payments");
+        const insertAfter = candidatesIdx >= 0 ? candidatesIdx : paymentIdx;
+        if (insertAfter >= 0) {
+          mgmtGroup.items.splice(insertAfter + 1, 0, approvalItem);
+        } else {
+          mgmtGroup.items.unshift(approvalItem);
+        }
+      } else {
+        visible.unshift({ title: "Management", items: [approvalItem] });
       }
     }
   }

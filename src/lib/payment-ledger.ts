@@ -88,7 +88,8 @@ export function ledgerParty(facts: PaymentFacts): LedgerParty | null {
 }
 
 /**
- * Approved DR payments add. Every other approved type subtracts.
+ * Approved CR (credit) payments add to the balance.
+ * Approved DR (debit) payments subtract from the balance.
  * Pending, rejected, and cancelled payments contribute nothing.
  * Currency 1 converts by amount / exchange rate when the rate is above 1.
  * The payment amount itself is not rewritten.
@@ -96,7 +97,7 @@ export function ledgerParty(facts: PaymentFacts): LedgerParty | null {
 export function paymentEffect(facts: PaymentFacts): string {
   if ((facts.status ?? "").trim() !== "A") return "0";
   const euro = euroAmount(facts.amount, facts.currencyId, facts.exchangeRate);
-  return (facts.type ?? "").trim() === "DR" ? euro : negateDecimal(euro);
+  return (facts.type ?? "").trim() === "DR" ? negateDecimal(euro) : euro;
 }
 
 export function euroAmount(amount: string | null, currencyId: number | null, exchangeRate: string | null): string {

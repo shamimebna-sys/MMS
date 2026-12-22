@@ -19,7 +19,7 @@ import {
 
 const pending = (overrides: Partial<PaymentFacts> = {}): PaymentFacts => ({
   status: "P",
-  type: "DR",
+  type: "CR",
   amount: "100.2500",
   exchangeRate: "1",
   currencyId: 2,
@@ -70,16 +70,16 @@ describe("exact payment arithmetic", () => {
 
   it("keeps the wallet running balance on exact approved totals", () => {
     const balances = runningLedgerBalances([
-      { status: "A", type: "DR", amount: "0.10", currencyId: 2, exchangeRate: "1" },
-      { status: "P", type: "DR", amount: "9.00", currencyId: 2, exchangeRate: "1" },
-      { status: "A", type: "CR", amount: "0.20", currencyId: 2, exchangeRate: "1" },
+      { status: "A", type: "CR", amount: "0.10", currencyId: 2, exchangeRate: "1" },
+      { status: "P", type: "CR", amount: "9.00", currencyId: 2, exchangeRate: "1" },
+      { status: "A", type: "DR", amount: "0.20", currencyId: 2, exchangeRate: "1" },
     ]);
     expect(balances).toEqual(["0.1", "0.1", "-0.1"]);
   });
 });
 
 describe("wallet posting", () => {
-  it("credits an agent DR once and ignores a repeated approval", () => {
+  it("credits an agent CR once and ignores a repeated approval", () => {
     const first = balanceMoves(pending(), approved());
     const second = balanceMoves(approved(), approved());
     expect(first).toEqual([{ party: { table: "agents", id: 4 }, delta: "100.25" }]);
@@ -105,7 +105,7 @@ describe("wallet posting", () => {
     expect(balanceMoves(approved(), approved({ status: "R" }))).toEqual([
       { party: { table: "agents", id: 4 }, delta: "-100.25" },
     ]);
-    expect(balanceMoves(approved({ type: "CR", amount: "15.0000" }), approved({ type: "CR", amount: "15.0000", status: "C" }))).toEqual([
+    expect(balanceMoves(approved({ type: "DR", amount: "15.0000" }), approved({ type: "DR", amount: "15.0000", status: "C" }))).toEqual([
       { party: { table: "agents", id: 4 }, delta: "15" },
     ]);
   });

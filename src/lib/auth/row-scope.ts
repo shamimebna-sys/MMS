@@ -126,6 +126,10 @@ export function visibilitySql(resource: ScopedResource, user: AccessUser, params
     return `${quoteIdent(resource.scope.column)} = $${params.length}`;
   }
   if (resource.scope.mode === "column") {
+    if (resource.table === "companiers" && scope.kind === "agencier") {
+      params.push(user.id);
+      return `${quoteIdent("created_by_user_id")} = $${params.length}`;
+    }
     const column =
       scope.kind === "candidate"
         ? resource.scope.candidate

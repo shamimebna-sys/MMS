@@ -7,7 +7,11 @@ import { CreateSectionHeading } from "@/components/records/create-section";
 import { DigitPhoneInput } from "@/components/records/digit-phone-input";
 import { DefaultDateTimeInput } from "@/components/records/default-date-time-input";
 import { arrangeCandidateFields } from "@/components/records/candidate-sections";
+import { CandidateCompanyLicenseFields } from "@/components/records/candidate-company-license-fields";
 import { CandidateCompanyReplacementFields } from "@/components/records/candidate-company-replacement-fields";
+import { CandidateAgentSubAgentFields } from "@/components/records/candidate-agent-subagent-fields";
+import { CandidateRelationsGroup } from "@/components/records/candidate-relations-group";
+import type { CandidateReplacementHistoryEntry } from "@/server/candidate-history";
 import { CompanyTypeContactFields } from "@/components/records/company-type-contact-fields";
 import { arrangeEmployeeCreateFields } from "@/components/records/employee-sections";
 import { EmployerForm } from "@/components/records/employer-form";
@@ -54,15 +58,19 @@ const AGENT_REQUIRED_FIELDS = new Set(["name", "email"]);
 
 function FormSections({
   slug,
+  recordId,
   isEdit,
   premium = false,
   employeeCreate = false,
+  replacementHistory,
   sections,
 }: {
   slug: string;
+  recordId?: number;
   isEdit: boolean;
   premium?: boolean;
   employeeCreate?: boolean;
+  replacementHistory?: CandidateReplacementHistoryEntry[];
   sections: Array<{
     key: string;
     title: string;
@@ -80,6 +88,22 @@ function FormSections({
       ? section.items.find((item) => item.field.name === "replaced_by_candidate_id")
       : undefined;
     const pairControlled = Boolean(companyStatusItem && replacedByItem);
+    const companyFieldItem = isCandidateForm
+      ? section.items.find((item) => item.field.name === "companier_id" && item.field.input === "select") ??
+        section.items.find((item) => item.field.name === "companier_id")
+      : undefined;
+    const positionFieldItem = isCandidateForm
+      ? section.items.find((item) => item.field.name === "position_id" && item.field.input === "select") ??
+        section.items.find((item) => item.field.name === "position_id")
+      : undefined;
+    const companyLicenseControlled = Boolean(companyFieldItem && positionFieldItem);
+    const agentFieldItem = isCandidateForm
+      ? section.items.find((item) => item.field.name === "agent_id" && item.field.input === "select")
+      : undefined;
+    const subAgentFieldItem = isCandidateForm
+      ? section.items.find((item) => item.field.name === "sub_agent_id" && item.field.input === "select")
+      : undefined;
+    const agentSubAgentControlled = Boolean(agentFieldItem && subAgentFieldItem);
     const isCompanyForm = slug === "companiers" || slug === "companier" || slug === "companies" || slug === "company";
     const companyTypeItem = isCompanyForm
       ? section.items.find((item) => item.field.name === "owner_name")
@@ -113,6 +137,50 @@ function FormSections({
       const idItems = section.items.filter(
         (item) => item.field.name === "id_no" || item.field.name === "id_file_path",
       );
+      if (isCandidateForm && companyLicenseControlled && pairControlled && companyFieldItem && positionFieldItem && companyStatusItem && replacedByItem) {
+        const companyIdx = section.items.findIndex((i) => i.field.name === "companier_id");
+        const statusIdx = section.items.findIndex((i) => i.field.name === "company_status");
+        const skipNames = new Set([
+          "companier_id",
+          "position_id",
+          "company_status",
+          "replaced_by_candidate_id",
+          ...(agentSubAgentControlled ? ["agent_id", "sub_agent_id"] : []),
+        ]);
+        const leading = section.items.slice(0, companyIdx).filter((i) => !skipNames.has(i.field.name));
+        const between = section.items.slice(companyIdx + 1, statusIdx).filter((i) => !skipNames.has(i.field.name));
+        const trailing = section.items.slice(statusIdx + 1).filter((i) => !skipNames.has(i.field.name));
+        const leadingNodes = (
+          <>
+            {agentSubAgentControlled && agentFieldItem && subAgentFieldItem ? (
+              <CandidateAgentSubAgentFields
+                agentField={agentFieldItem.field}
+                subAgentField={subAgentFieldItem.field}
+              />
+            ) : null}
+            {leading.map(renderStdField)}
+          </>
+        );
+        return (
+          <section key={`${section.key}-${sectionIndex}`} className="record-section" data-accent={premium ? section.key : undefined}>
+            {premium ? <CreateSectionHeading sectionKey={section.key} title={section.title} /> : <h2 className="record-section-title">{section.title}</h2>}
+            <p className="record-section-copy">{section.description}</p>
+            <div className="record-grid">
+              <CandidateRelationsGroup
+                candidateId={recordId}
+                leadingNodes={leadingNodes}
+                companyField={companyFieldItem.field}
+                positionField={positionFieldItem.field}
+                betweenNodes={between.map(renderStdField)}
+                companyStatusField={companyStatusItem.field}
+                replacedByField={replacedByItem.field}
+                trailingNodes={trailing.map(renderStdField)}
+              />
+            </div>
+          </section>
+        );
+      }
+
       return (
         <section key={`${section.key}-${sectionIndex}`} className="record-section" data-accent={premium ? section.key : undefined}>
           {premium ? <CreateSectionHeading sectionKey={section.key} title={section.title} /> : <h2 className="record-section-title">{section.title}</h2>}
@@ -130,13 +198,128 @@ function FormSections({
       );
     }
 
+    if (isCandidateForm && companyLicenseControlled && pairControlled && companyFieldItem && positionFieldItem && companyStatusItem && replacedByItem) {
+      const companyIdx = section.items.findIndex(
+        (i) => i.field.name === "companier_id" && i.field.input === "select",
+      );
+      const effectiveCompanyIdx =
+        companyIdx >= 0 ? companyIdx : section.items.findIndex((i) => i.field.name === "companier_id");
+      const statusIdx = section.items.findIndex((i) => i.field.name === "company_status");
+      const skipNames = new Set([
+        "companier_id",
+        "position_id",
+        "company_status",
+        "replaced_by_candidate_id",
+        ...(agentSubAgentControlled ? ["agent_id", "sub_agent_id"] : []),
+      ]);
+      const leading = section.items.slice(0, effectiveCompanyIdx).filter((i) => !skipNames.has(i.field.name));
+      const between = section.items.slice(effectiveCompanyIdx + 1, statusIdx).filter((i) => !skipNames.has(i.field.name));
+      const trailing = section.items.slice(statusIdx + 1).filter((i) => !skipNames.has(i.field.name));
+      const leadingNodes = (
+        <>
+          {agentSubAgentControlled && agentFieldItem && subAgentFieldItem ? (
+            <CandidateAgentSubAgentFields
+              agentField={agentFieldItem.field}
+              subAgentField={subAgentFieldItem.field}
+            />
+          ) : null}
+          {leading.map(renderStdField)}
+        </>
+      );
+      return (
+        <section key={`${section.key}-${sectionIndex}`} className="record-section" data-accent={premium ? section.key : undefined}>
+          {premium ? <CreateSectionHeading sectionKey={section.key} title={section.title} /> : <h2 className="record-section-title">{section.title}</h2>}
+          <p className="record-section-copy">{section.description}</p>
+          <div className="record-grid">
+            <CandidateRelationsGroup
+              candidateId={recordId}
+              leadingNodes={leadingNodes}
+              companyField={companyFieldItem.field}
+              positionField={positionFieldItem.field}
+              betweenNodes={between.map(renderStdField)}
+              companyStatusField={companyStatusItem.field}
+              replacedByField={replacedByItem.field}
+              trailingNodes={trailing.map(renderStdField)}
+              replacementHistory={replacementHistory}
+            />
+          </div>
+        </section>
+      );
+    }
+
     return (
       <section key={`${section.key}-${sectionIndex}`} className="record-section" data-accent={premium ? section.key : undefined}>
         {premium ? <CreateSectionHeading sectionKey={section.key} title={section.title} /> : <h2 className="record-section-title">{section.title}</h2>}
         <p className="record-section-copy">{section.description}</p>
         <div className="record-grid">
           {section.items.map(({ field, index }) => {
+            if (companyLicenseControlled && field.name === "companier_id" && companyFieldItem && positionFieldItem) {
+              if (isCandidateForm && companyLicenseControlled && pairControlled && companyFieldItem && positionFieldItem && companyStatusItem && replacedByItem) {
+                const companyIdx = section.items.findIndex((i) => i.field.name === "companier_id");
+                const statusIdx = section.items.findIndex((i) => i.field.name === "company_status");
+                const skipNames = new Set(["companier_id", "position_id", "company_status", "replaced_by_candidate_id"]);
+                const leading = section.items.slice(0, companyIdx).filter((i) => !skipNames.has(i.field.name));
+                const between = section.items.slice(companyIdx + 1, statusIdx).filter((i) => !skipNames.has(i.field.name));
+                const trailing = section.items.slice(statusIdx + 1).filter((i) => !skipNames.has(i.field.name));
+                return (
+                  <section key={`${section.key}-${sectionIndex}`} className="record-section" data-accent={premium ? section.key : undefined}>
+                    {premium ? <CreateSectionHeading sectionKey={section.key} title={section.title} /> : <h2 className="record-section-title">{section.title}</h2>}
+                    <p className="record-section-copy">{section.description}</p>
+                    <div className="record-grid">
+                      <CandidateRelationsGroup
+                        candidateId={recordId}
+                        leadingNodes={leading.map(renderStdField)}
+                        companyField={companyFieldItem.field}
+                        positionField={positionFieldItem.field}
+                        betweenNodes={between.map(renderStdField)}
+                        companyStatusField={companyStatusItem.field}
+                        replacedByField={replacedByItem.field}
+                        trailingNodes={trailing.map(renderStdField)}
+                      />
+                    </div>
+                  </section>
+                );
+              }
+
+              return (
+                <CandidateCompanyLicenseFields
+                  key={`company-license-${index}`}
+                  companyField={companyFieldItem.field}
+                  positionField={positionFieldItem.field}
+                />
+              );
+            }
+            if (companyLicenseControlled && field.name === "position_id") {
+              return null;
+            }
             if (pairControlled && field.name === "company_status" && companyStatusItem && replacedByItem) {
+              if (isCandidateForm && companyLicenseControlled && pairControlled && companyFieldItem && positionFieldItem && companyStatusItem && replacedByItem) {
+                const companyIdx = section.items.findIndex((i) => i.field.name === "companier_id");
+                const statusIdx = section.items.findIndex((i) => i.field.name === "company_status");
+                const skipNames = new Set(["companier_id", "position_id", "company_status", "replaced_by_candidate_id"]);
+                const leading = section.items.slice(0, companyIdx).filter((i) => !skipNames.has(i.field.name));
+                const between = section.items.slice(companyIdx + 1, statusIdx).filter((i) => !skipNames.has(i.field.name));
+                const trailing = section.items.slice(statusIdx + 1).filter((i) => !skipNames.has(i.field.name));
+                return (
+                  <section key={`${section.key}-${sectionIndex}`} className="record-section" data-accent={premium ? section.key : undefined}>
+                    {premium ? <CreateSectionHeading sectionKey={section.key} title={section.title} /> : <h2 className="record-section-title">{section.title}</h2>}
+                    <p className="record-section-copy">{section.description}</p>
+                    <div className="record-grid">
+                      <CandidateRelationsGroup
+                        candidateId={recordId}
+                        leadingNodes={leading.map(renderStdField)}
+                        companyField={companyFieldItem.field}
+                        positionField={positionFieldItem.field}
+                        betweenNodes={between.map(renderStdField)}
+                        companyStatusField={companyStatusItem.field}
+                        replacedByField={replacedByItem.field}
+                        trailingNodes={trailing.map(renderStdField)}
+                      />
+                    </div>
+                  </section>
+                );
+              }
+
               return (
                 <CandidateCompanyReplacementFields
                   key={`company-replacement-${index}`}
@@ -184,7 +367,10 @@ function RecordField({
   employeeCreate?: boolean;
 }) {
   const id = fieldControlId(slug, field);
-  const wide = field.input === "textarea" || (field.input === "file" && !fileInGrid);
+  const wide =
+    field.input === "textarea" ||
+    (field.input === "file" && !fileInGrid) ||
+    ((slug === "exams" || slug === "exam") && field.name === "exam_link");
   const autoCodeRecord = slug === "employees" || slug === "employee" || slug === "agents" || slug === "agent" || isTeacherRecord(slug);
   const employeeCode = isEdit && autoCodeRecord && field.name === "code" && field.readOnly === true;
   const generatedCode = !isEdit && autoCodeRecord && field.name === "code" && field.readOnly === true;
@@ -208,62 +394,56 @@ function RecordField({
         <textarea id={id} name={field.name} defaultValue={field.value} required={field.required} rows={4} className="control" />
       ) : null}
 
-      {field.input === "select" && field.multiple && field.name === "class_group_id" ? (
+      {field.input === "select" && field.multiple ? (
         <MultiSelectDropdown
           id={id}
           name={field.name}
           options={field.options}
           defaultValue={field.value}
           required={field.required}
-          placeholder={field.required ? "Select groups..." : "— Select groups —"}
+          placeholder={field.required ? `Select ${field.label.toLowerCase()}...` : `— Select ${field.label.toLowerCase()} —`}
           searchPlaceholder={`Search ${field.label.toLowerCase()}...`}
         />
       ) : null}
 
-      {field.input === "select" && field.multiple && field.name !== "class_group_id" ? (
+      {field.input === "select" && !field.multiple && searchableSelect(field) ? (
         <>
+          {field.readOnly ? <input type="hidden" name={field.name} value={field.value} /> : null}
+          <RoleSelect
+            id={id}
+            name={field.readOnly ? `__${field.name}_readonly` : field.name}
+            options={field.options}
+            defaultValue={field.value}
+            disabled={Boolean(field.readOnly)}
+            required={field.required}
+            emptyLabel={field.required ? "Select an option" : "— None —"}
+            searchPlaceholder={`Search ${field.label.toLowerCase()}`}
+            listLabel={field.label}
+            emptyMessage={`No matching ${field.label.toLowerCase()}`}
+            tone="brand"
+          />
+        </>
+      ) : null}
+
+      {field.input === "select" && !field.multiple && !searchableSelect(field) ? (
+        <>
+          {field.readOnly ? <input type="hidden" name={field.name} value={field.value} /> : null}
           <select
             id={id}
-            name={field.name}
-            multiple
-            defaultValue={field.value ? field.value.split(",").filter(Boolean) : []}
+            name={field.readOnly ? `__${field.name}_readonly` : field.name}
+            defaultValue={field.value}
+            disabled={Boolean(field.readOnly)}
             required={field.required}
-            className="control h-auto min-h-[7.5rem] py-1.5"
+            className={`control${field.readOnly ? " cursor-not-allowed opacity-60" : ""}`}
           >
+            <option value="">{field.required ? "Select an option" : "— None —"}</option>
             {field.options.map((option) => (
               <option key={`${field.name}-${option.value}`} value={option.value}>
                 {option.label}
               </option>
             ))}
           </select>
-          <p className="record-hint">Hold Ctrl / Cmd to select multiple groups. Leave empty for all groups.</p>
         </>
-      ) : null}
-
-      {field.input === "select" && !field.multiple && searchableSelect(field) ? (
-        <RoleSelect
-          id={id}
-          name={field.name}
-          options={field.options}
-          defaultValue={field.value}
-          required={field.required}
-          emptyLabel={field.required ? "Select an option" : "— None —"}
-          searchPlaceholder={`Search ${field.label.toLowerCase()}`}
-          listLabel={field.label}
-          emptyMessage={`No matching ${field.label.toLowerCase()}`}
-          tone="brand"
-        />
-      ) : null}
-
-      {field.input === "select" && !field.multiple && !searchableSelect(field) ? (
-        <select id={id} name={field.name} defaultValue={field.value} required={field.required} className="control">
-          <option value="">{field.required ? "Select an option" : "— None —"}</option>
-          {field.options.map((option) => (
-            <option key={`${field.name}-${option.value}`} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
       ) : null}
 
       {field.input === "checkbox" ? (
@@ -382,6 +562,7 @@ export function BreadForm({
   modal = false,
   error,
   extraSection,
+  replacementHistory,
 }: {
   slug: string;
   id?: number;
@@ -394,6 +575,7 @@ export function BreadForm({
   modal?: boolean;
   error?: string;
   extraSection?: ReactNode;
+  replacementHistory?: CandidateReplacementHistoryEntry[];
 }) {
   if (slug === "employers" || slug === "employer") {
     return (
@@ -435,7 +617,9 @@ export function BreadForm({
   const creatingPayment = isPaymentCreate(slug, id);
   const teacherRecord = isTeacherRecord(slug);
   const creatingTeacher = !isEdit && teacherRecord;
-  const creatingPremium = !isEdit;
+  const isCompanier = slug === "companiers" || slug === "companies" || slug === "company";
+  const isDocumentType = slug === "document-types" || slug === "document_types";
+  const creatingPremium = !isEdit || isCompanier || isDocumentType;
   const candidateForm = slug === "candidates" || slug === "candidate";
   const baseFormClass = creatingEmployee ? "record-card create-form employee-create" : creatingPremium ? "record-card create-form" : "record-card";
   const formClass = candidateForm ? `${baseFormClass} candidate-vibrant` : baseFormClass;
@@ -492,7 +676,16 @@ export function BreadForm({
         ? paymentArrangement.sections
         : teacherArrangement
           ? teacherArrangement.sections
-          : genericArrangement!.sections.map((section) => ({
+          : (slug === "exams" || slug === "exam"
+              ? [...genericArrangement!.sections].sort((a, b) => {
+                  const rank = (key: string) => (key === "details" ? 1 : key === "notes" ? 2 : 0);
+                  const ra = rank(a.key);
+                  const rb = rank(b.key);
+                  if (ra !== 0 && rb !== 0) return ra - rb;
+                  return 0;
+                })
+              : genericArrangement!.sections
+            ).map((section) => ({
             key: section.key,
             documents: false,
             items: section.items,
@@ -534,7 +727,7 @@ export function BreadForm({
         premium={creatingPremium || candidateForm}
         hiddenInputs={hiddenInputs}
       >
-        <FormSections slug={slug} isEdit={isEdit} premium={creatingPremium || candidateForm} employeeCreate={creatingEmployee} sections={sections} />
+        <FormSections slug={slug} recordId={id} isEdit={isEdit} premium={creatingPremium || candidateForm} employeeCreate={creatingEmployee} replacementHistory={replacementHistory} sections={sections} />
         {extraSection}
       </BreadFormShell>
     </>
@@ -556,7 +749,7 @@ export function BreadForm({
         premium={creatingPremium || candidateForm}
         hiddenInputs={hiddenInputs}
       >
-        <FormSections slug={slug} isEdit={isEdit} premium={creatingPremium || candidateForm} employeeCreate={creatingEmployee} sections={sections} />
+        <FormSections slug={slug} recordId={id} isEdit={isEdit} premium={creatingPremium || candidateForm} employeeCreate={creatingEmployee} replacementHistory={replacementHistory} sections={sections} />
         {extraSection}
       </BreadFormShell>
     </FormModal>

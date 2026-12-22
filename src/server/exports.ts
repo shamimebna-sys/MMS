@@ -4,6 +4,7 @@ import * as XLSX from "xlsx";
 import { sanitizeSpreadsheetCell } from "@/lib/excel";
 import { displayValue } from "@/lib/utils";
 import type { CandidateCvData } from "@/server/candidate-cv";
+import type { ExamResultsPageData } from "@/server/exam-results";
 import type { ResourceDef } from "@/server/resources";
 
 type PdfFontSet = {
@@ -1200,6 +1201,268 @@ export async function candidateCvPdfBuffer(
       ],
     }),
     info: { title: `${cv.name} - Candidate CV` },
+  });
+  return document.getBuffer();
+}
+
+function wrapLongUrlForPdf(raw: string): string {
+  const clean = raw.trim();
+  if (!clean) return "—";
+  // Insert zero-width spaces after URL separators and inside long unbroken tokens so pdfmake wraps cleanly.
+  return clean
+    .replace(/([/?&=_-])/g, "$1\u200B")
+    .replace(/([^\s\u200B]{40})(?=[^\s\u200B])/g, "$1\u200B");
+}
+
+export async function examResultSheetPdfBuffer(
+  data: ExamResultsPageData,
+  generatedAt: Date = new Date(),
+): Promise<Buffer> {
+  const { fonts, allowed } = fontBundle();
+  const pdfMake = (await import("pdfmake")).default as unknown as PdfFactory;
+  pdfMake.setFonts({ Roboto: fonts });
+  pdfMake.setLocalAccessPolicy((candidate) => allowed.has(path.resolve(candidate)));
+  pdfMake.setUrlAccessPolicy(() => false);
+
+  const margins: [number, number, number, number] = [32, 28, 32, 38];
+  const contentWidth = Math.floor(595.28 - margins[0] - margins[2]);
+  const generated = formatGeneratedTimestamp(generatedAt);
+
+  const headerBlock: Array<Record<string, unknown>> = [
+    {
+      canvas: [
+        { type: "rect", x: 0, y: 0, w: contentWidth, h: 3.5, color: "#0F172A" },
+        { type: "rect", x: 0, y: 3.5, w: contentWidth, h: 1.5, color: "#C5A059" },
+      ],
+      margin: [0, 0, 0, 10],
+    },
+    {
+      columns: [
+        {
+          width: "*",
+          stack: [
+            {
+              text: "E & A AIR INTERNATIONAL · MANPOWER MANAGEMENT SYSTEM",
+              fontSize: 7.5,
+              bold: true,
+              color: "#B48A3E",
+              characterSpacing: 0.9,
+              margin: [0, 0, 0, 3],
+            },
+            {
+              text: "Exam Result Sheet",
+              fontSize: 17,
+              bold: true,
+              color: "#0F172A",
+              margin: [0, 0, 0, 2],
+            },
+            {
+              text: data.exam.name,
+              fontSize: 10,
+              bold: true,
+              color: "#334155",
+            },
+          ],
+        },
+        {
+          width: "auto",
+          alignment: "right",
+          stack: [
+            {
+              table: {
+                body: [[{ text: `EXAM #${data.exam.id}`, fontSize: 8, bold: true, color: "#0F172A", fillColor: "#F8FAFC" }]],
+              },
+              layout: {
+                hLineWidth: () => 0.7,
+                vLineWidth: () => 0.7,
+                hLineColor: () => "#CBD5E1",
+                vLineColor: () => "#CBD5E1",
+                paddingTop: () => 3,
+                paddingBottom: () => 3,
+                paddingLeft: () => 8,
+                paddingRight: () => 8,
+              },
+              margin: [0, 0, 0, 5],
+            },
+            { text: `Generated ${generated}`, fontSize: 8, color: "#64748B" },
+          ],
+        },
+      ],
+      margin: [0, 0, 0, 10],
+    },
+    {
+      canvas: [{ type: "line", x1: 0, y1: 0, x2: contentWidth, y2: 0, lineWidth: 0.75, lineColor: "#CBD5E1" }],
+      margin: [0, 0, 0, 10],
+    },
+  ];
+
+  const examDetailRows: Array<[string, string]> = [
+    ["Name", data.exam.name || "—"],
+    ["Group", data.exam.groupLabel || "—"],
+    ["Exam Date Time", data.exam.examDateTime || "—"],
+    ["Exam Link", wrapLongUrlForPdf(data.exam.examLink)],
+    ["Remarks", data.exam.remarks || "—"],
+  ];
+
+  const examDetailsSection: Array<Record<string, unknown>> = [
+    {
+      text: "Exam Details",
+      fontSize: 10.5,
+      bold: true,
+      color: "#0F172A",
+      margin: [0, 0, 0, 5],
+    },
+    {
+      margin: [0, 0, 0, 12],
+      table: {
+        widths: [108, "*"],
+        dontBreakRows: true,
+        body: examDetailRows.map(([label, value], idx) => {
+          const muted = value === "—";
+          return [
+            {
+              text: label,
+              fontSize: 8.5,
+              bold: true,
+              color: "#334155",
+              fillColor: "#F1F5F9",
+            },
+            {
+              text: value,
+              fontSize: 8.5,
+              color: muted ? "#94A3B8" : "#0F172A",
+              fillColor: idx % 2 === 1 ? "#FAFBFC" : "#FFFFFF",
+            },
+          ];
+        }),
+      },
+      layout: {
+        hLineWidth: () => 0.6,
+        vLineWidth: () => 0.6,
+        hLineColor: () => "#E2E8F0",
+        vLineColor: () => "#E2E8F0",
+        paddingTop: () => 5,
+        paddingBottom: () => 5,
+        paddingLeft: () => 8,
+        paddingRight: () => 8,
+      },
+    },
+  ];
+
+  const columns = ["Candidate", "Abroad Ex", "Local Ex", "BL", "Skill", "English", "Result", "Group"];
+  const weights = [34, 8.5, 8.5, 6.5, 7, 8.5, 9, 18];
+  const padX = 4.5;
+  const padY = 4.5;
+  const borderOverhead = (columns.length + 1) * 0.45;
+  const paddingOverhead = columns.length * (padX * 2);
+  const innerBudget = Math.max(120, contentWidth - paddingOverhead - borderOverhead);
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+  const colWidths = weights.map((w) => Number(((w / totalWeight) * innerBudget).toFixed(2)));
+
+  const resultHeaderRow = columns.map((col, idx) => ({
+    text: col,
+    fontSize: 7.8,
+    bold: true,
+    color: "#FFFFFF",
+    fillColor: "#0F172A",
+    alignment: idx >= 1 && idx <= 6 ? "center" : "left",
+  }));
+
+  const resultBodyRows = data.rows.map((r, rowIdx) => {
+    const candidateText = r.passportNo ? `${r.candidateName} (${r.passportNo})` : r.candidateName;
+    const score = (n: number | null) => (n != null ? String(n) : "—");
+    const resText = r.result || "—";
+    const resUpper = resText.toUpperCase();
+    const resColor =
+      resUpper === "PASS" || resUpper === "P"
+        ? "#047857"
+        : resUpper === "FAIL" || resUpper === "F"
+          ? "#B91C1C"
+          : resText === "—"
+            ? "#94A3B8"
+            : "#0F172A";
+    const cells = [
+      candidateText,
+      score(r.abroadEx),
+      score(r.localEx),
+      score(r.bl),
+      score(r.skill),
+      score(r.english),
+      resText,
+      r.groupName || "—",
+    ];
+    const fill = rowIdx % 2 === 1 ? "#F8FAFC" : "#FFFFFF";
+    return cells.map((text, colIdx) => ({
+      text,
+      fontSize: 7.8,
+      lineHeight: 1.2,
+      bold: colIdx === 6 && resText !== "—",
+      alignment: colIdx >= 1 && colIdx <= 6 ? "center" : "left",
+      color: colIdx === 6 ? resColor : text === "—" ? "#94A3B8" : "#0F172A",
+      fillColor: fill,
+    }));
+  });
+
+  const resultSheetSection: Array<Record<string, unknown>> = [
+    {
+      columns: [
+        { text: "Result Sheet", fontSize: 10.5, bold: true, color: "#0F172A" },
+        {
+          text: `${data.rows.length} ${data.rows.length === 1 ? "candidate" : "candidates"}`,
+          fontSize: 8.5,
+          color: "#64748B",
+          alignment: "right",
+        },
+      ],
+      margin: [0, 0, 0, 6],
+    },
+    ...(data.rows.length === 0
+      ? [{ text: "No exam result records to display.", fontSize: 9, color: "#64748B", italics: true }]
+      : [
+          {
+            table: {
+              headerRows: 1,
+              dontBreakRows: true,
+              widths: colWidths,
+              body: [resultHeaderRow, ...resultBodyRows],
+            },
+            layout: {
+              hLineWidth: (i: number) => (i === 0 || i === 1 ? 0 : 0.5),
+              vLineWidth: () => 0.45,
+              hLineColor: () => "#E2E8F0",
+              vLineColor: (i: number, node: { table?: { body?: unknown[][] } }) =>
+                i === 0 || i === (node.table?.body?.[0]?.length ?? 0) ? "#CBD5E1" : "#E2E8F0",
+              paddingTop: () => padY,
+              paddingBottom: () => padY,
+              paddingLeft: () => padX,
+              paddingRight: () => padX,
+            },
+          },
+        ]),
+  ];
+
+  const document = pdfMake.createPdf({
+    pageSize: "A4",
+    pageOrientation: "portrait",
+    pageMargins: margins,
+    defaultStyle: { font: "Roboto", fontSize: 8.5, lineHeight: 1.2, color: "#0F172A" },
+    content: [...headerBlock, ...examDetailsSection, ...resultSheetSection],
+    footer: (currentPage: number, pageCount: number) => ({
+      margin: [margins[0], 8, margins[2], 0],
+      stack: [
+        {
+          canvas: [{ type: "line", x1: 0, y1: 0, x2: contentWidth, y2: 0, lineWidth: 0.5, lineColor: "#E2E8F0" }],
+          margin: [0, 0, 0, 5],
+        },
+        {
+          columns: [
+            { text: `E & A Air International · Exam Result Sheet · ${data.exam.name}`, fontSize: 7.5, color: "#64748B" },
+            { text: `Page ${currentPage} of ${pageCount}`, fontSize: 7.5, color: "#64748B", alignment: "right" },
+          ],
+        },
+      ],
+    }),
+    info: { title: `Exam Result Sheet - ${data.exam.name}` },
   });
   return document.getBuffer();
 }

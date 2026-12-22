@@ -18,11 +18,14 @@ import { ListingPager, ListingShell, savedNotice, StatusPill } from "@/component
 import { addLabel, columnHeading, isStatusColumn, listingDescription } from "@/components/records/listing";
 import { CandidateFile } from "@/components/records/candidate-file";
 import { CandidateBoard } from "@/components/records/candidate-board";
+import { ExamResultsView } from "@/components/records/exam-results-view";
 import { NotificationChannelsPanel } from "@/components/records/notification-channels-panel";
+import type { PaymentApprovalDetails } from "@/components/records/payment-approval-button";
 import { RowActions } from "@/components/records/row-actions";
 import { displayValue } from "@/lib/utils";
 import { breadPageSize, listBread } from "@/server/browse";
 import { listCandidateBoard } from "@/server/candidate-board";
+import { loadExamResultsPage } from "@/server/exam-results";
 import { CANDIDATE_STEP_BY_SLUG, loadCandidateFile } from "@/server/candidate-file";
 import { requireUser } from "@/server/current-user";
 import {
@@ -37,7 +40,7 @@ import { queueExportAction } from "@/app/(workspace)/records/actions";
 
 export const dynamic = "force-dynamic";
 
-const LIST_QUERY = ["q", "page", "size", "field", "group", "class_group_id", "agent", "agent_id", "agency", "company", "position", "candidate", "exam"] as const;
+const LIST_QUERY = ["q", "page", "size", "field", "group", "class_group_id", "agent", "agent_id", "agency", "company", "position", "status", "candidate", "exam"] as const;
 
 function closeHref(slug: string, query: Record<string, string | undefined>): string {
   const params = new URLSearchParams();
@@ -83,7 +86,7 @@ export default async function ResourceListPage({
   searchParams,
 }: {
   params: Promise<{ resource: string }>;
-  searchParams: Promise<{ q?: string; page?: string; size?: string; field?: string; group?: string; class_group_id?: string; agent?: string; agent_id?: string; agency?: string; company?: string; position?: string; candidate?: string; exam?: string; create?: string; edit?: string; error?: string; saved?: string; invoice?: string; ticket_invoice?: string; idempotency_key?: string; add_license?: string; edit_license?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; size?: string; field?: string; group?: string; class_group_id?: string; agent?: string; agent_id?: string; agency?: string; company?: string; position?: string; status?: string; candidate?: string; exam?: string; create?: string; edit?: string; error?: string; saved?: string; invoice?: string; ticket_invoice?: string; idempotency_key?: string; add_license?: string; edit_license?: string }>;
 }) {
   const { resource: slug } = await params;
   const query = await searchParams;
@@ -99,6 +102,7 @@ export default async function ResourceListPage({
       agency: query.agency ?? "",
       company: query.company ?? "",
       position: query.position ?? "",
+      status: query.status ?? "",
       page: Number(query.page ?? "1"),
     };
     let board: Awaited<ReturnType<typeof listCandidateBoard>> | null = null;
@@ -132,6 +136,7 @@ export default async function ResourceListPage({
           showGroupAndAgent={user.roleName !== "Agency" && user.roleName !== "Agencier"}
           canSwitchAgents={canSwitchAgents}
           canViewOwnAgentPdf={canAccessAgentCandidatePdf(user)}
+          pendingCount={board.pendingCount}
           saved={query.saved}
         />
         {formOverlay("candidates", query, closeHref("candidates", query))}
@@ -142,6 +147,30 @@ export default async function ResourceListPage({
   const exam = /^\d+$/.test(query.exam ?? "") ? query.exam ?? "" : "";
   const agent = /^\d+$/.test(query.agent ?? "") ? query.agent ?? "" : "";
   const company = /^\d+$/.test(query.company ?? "") ? query.company ?? "" : "";
+  if ((slug === "exam-results" || slug === "exam_results") && exam) {
+    let examResultsData: Awaited<ReturnType<typeof loadExamResultsPage>> = null;
+    let examDenied = false;
+    try {
+      examResultsData = await loadExamResultsPage(user, Number(exam), {
+        q: query.q ?? "",
+        page: Number(query.page ?? "1"),
+        size: breadPageSize(query.size),
+      });
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes("access")) throw error;
+      examDenied = true;
+    }
+    if (examDenied) {
+      return (
+        <section className="rounded-lg border border-border bg-card p-6">
+          <h1 className="text-2xl font-semibold">Exam Results</h1>
+          <p className="mt-2 text-sm text-muted">You do not have access to this module.</p>
+        </section>
+      );
+    }
+    if (!examResultsData) notFound();
+    return <ExamResultsView data={examResultsData} q={query.q ?? ""} />;
+  }
   let bread: Awaited<ReturnType<typeof listBread>> = null;
   let denied = false;
   try {
@@ -218,11 +247,98 @@ export default async function ResourceListPage({
         ticketReceiptByInvoice.set(Number(row.ticket_invoice_id), Number(row.id));
       }
     }
+    const notificationRedirectById = new Map<number, string>();
+    if (bread.table === "notifications" && bread.rows.length) {
+      const notesRes = await pool.query<{ id: number; redirect_url: string | null }>(
+        `SELECT id, redirect_url FROM notifications WHERE id = ANY($1::int[])`,
+        [bread.rows.map((row) => row.id)],
+      );
+      for (const noteRow of notesRes.rows) {
+        const url = (noteRow.redirect_url ?? "").trim();
+        if (url.startsWith("/records/")) {
+          notificationRedirectById.set(Number(noteRow.id), url);
+        }
+      }
+    }
+    const paymentDetailsById: Record<number, PaymentApprovalDetails> = {};
+    if (bread.table === "payments" && bread.rows.length) {
+      const payRes = await pool.query<{
+        id: number;
+        invoice_no: string | null;
+        party_label: string | null;
+        amount: string | null;
+        currency_id: number | null;
+        currency_label: string | null;
+        payment_method: string | null;
+        payment_date: string | null;
+        payment_time: string | null;
+        acc_no: string | null;
+        account_name: string | null;
+        bank_name: string | null;
+        trx_no: string | null;
+        payment_receiver: string | null;
+        payment_received_location: string | null;
+        cheque_file_path: string | null;
+        description: string | null;
+        exchange_rate: string | null;
+      }>(
+        `SELECT p.id,
+                COALESCE(p.invoice_no, '') AS invoice_no,
+                COALESCE(
+                  NULLIF(CONCAT_WS(' ', NULLIF(btrim(sa.code), ''), NULLIF(btrim(sa.name), '')), ''),
+                  NULLIF(CONCAT_WS(' ', NULLIF(btrim(ag.code), ''), NULLIF(btrim(ag.name), '')), ''),
+                  ''
+                ) AS party_label,
+                COALESCE(p.amount, 0)::text AS amount,
+                p.currency_id,
+                COALESCE(NULLIF(btrim(c.short_name), ''), CASE WHEN p.currency_id = 1 THEN 'TAKA' ELSE 'Euro' END) AS currency_label,
+                btrim(COALESCE(p.payment_method, '')) AS payment_method,
+                COALESCE(to_char(p.payment_date, 'YYYY-MM-DD'), '') AS payment_date,
+                COALESCE(p.payment_time, '') AS payment_time,
+                COALESCE(p.acc_no, '') AS acc_no,
+                COALESCE(p.account_name, '') AS account_name,
+                COALESCE(p.bank_name, '') AS bank_name,
+                COALESCE(p.trx_no, '') AS trx_no,
+                COALESCE(p.payment_receiver, '') AS payment_receiver,
+                COALESCE(p.payment_received_location, '') AS payment_received_location,
+                COALESCE(p.cheque_file_path, '') AS cheque_file_path,
+                COALESCE(p.description, '') AS description,
+                COALESCE(p.exchange_rate::text, '') AS exchange_rate
+         FROM payments p
+         LEFT JOIN currencies c ON c.id = p.currency_id
+         LEFT JOIN sub_agents sa ON sa.id = p.sub_agent_id
+         LEFT JOIN agents ag ON ag.id = p.agent_id
+         WHERE p.id = ANY($1::int[])`,
+        [bread.rows.map((row) => row.id)],
+      );
+      for (const r of payRes.rows) {
+        paymentDetailsById[Number(r.id)] = {
+          invoiceNo: r.invoice_no ?? "",
+          partyLabel: r.party_label ?? "",
+          amountLabel: r.amount ?? "",
+          currencyId: r.currency_id != null ? Number(r.currency_id) : null,
+          currencyLabel: r.currency_label ?? "",
+          paymentMethod: r.payment_method ?? "",
+          paymentDate: r.payment_date ?? "",
+          paymentTime: r.payment_time ?? "",
+          accNo: r.acc_no ?? "",
+          accountName: r.account_name ?? "",
+          bankName: r.bank_name ?? "",
+          trxNo: r.trx_no ?? "",
+          paymentReceiver: r.payment_receiver ?? "",
+          paymentReceivedLocation: r.payment_received_location ?? "",
+          chequeFilePath: r.cheque_file_path ?? "",
+          description: r.description ?? "",
+          initialExchangeRate: r.exchange_rate ?? "",
+        };
+      }
+    }
     const step = CANDIDATE_STEP_BY_SLUG[slug] ?? CANDIDATE_STEP_BY_SLUG[bread.slug];
     const file = candidate && step ? await loadCandidateFile(user, Number(candidate)) : null;
     const table = (
       <BreadTable
         bread={bread}
+        paymentDetailsById={bread.table === "payments" ? paymentDetailsById : undefined}
         q={query.q ?? ""}
         candidate={candidate}
         exam={exam}
@@ -265,6 +381,19 @@ export default async function ResourceListPage({
           }
           if (bread.slug === "exams" && canBrowseTable(user, "exam_results")) {
             return [{ href: `/records/exam-results?exam=${id}`, label: "Result", tone: "view", icon: "result" }];
+          }
+          if (bread.table === "notifications") {
+            const targetUrl = notificationRedirectById.get(id);
+            return targetUrl
+              ? [
+                  {
+                    href: targetUrl,
+                    label: targetUrl.startsWith("/records/candidates/") ? "Review & Approve" : "Open Record",
+                    tone: "view",
+                    icon: "result",
+                  },
+                ]
+              : [];
           }
           if (bread.table === "ticket_invoices") {
             const receiptId = ticketReceiptByInvoice.get(id);

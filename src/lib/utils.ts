@@ -10,6 +10,7 @@ export function statusLabel(value: unknown): string {
   const raw = displayValue(value).trim();
   if (raw === "A") return "Active";
   if (raw === "I") return "Inactive";
+  if (raw.toUpperCase() === "P") return "Pending";
   return raw;
 }
 

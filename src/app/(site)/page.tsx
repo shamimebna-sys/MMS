@@ -36,30 +36,22 @@ export default async function HomePage() {
               <Link href="/jobs" className="text-sm text-emerald-200">See all</Link>
             </div>
             <ul className="mt-4 space-y-2">
-              {data.hotJobs.map((job) => (
-                <li key={job.id}>
-                  <Link href={`/jobs/${job.id}`} className="block rounded-2xl bg-white/10 px-4 py-3 text-sm hover:bg-white/15">
-                    {job.code ? `(${job.code}) ` : ""}{job.name}
-                  </Link>
+              {data.hotJobs.length === 0 ? (
+                <li className="rounded-2xl bg-white/10 px-4 py-3 text-sm text-white/70">
+                  No active job circulars available right now.
                 </li>
-              ))}
+              ) : (
+                data.hotJobs.map((job) => (
+                  <li key={job.id}>
+                    <Link href={`/jobs/${job.id}`} className="block rounded-2xl bg-white/10 px-4 py-3 text-sm hover:bg-white/15">
+                      {job.code ? `(${job.code}) ` : ""}{job.name}
+                    </Link>
+                  </li>
+                ))
+              )}
             </ul>
           </aside>
         </div>
-      </section>
-
-      <section className="mx-auto grid max-w-6xl gap-4 px-4 py-10 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          [data.candidates.toLocaleString(), "Candidates"],
-          [data.jobs.toLocaleString(), "Total jobs"],
-          [data.employers.toLocaleString(), "Employers"],
-          [data.selected.toLocaleString(), "Selected"],
-        ].map(([value, label]) => (
-          <article key={label} className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm">
-            <p className="text-3xl font-semibold tracking-tight text-[#146c32]">{value}</p>
-            <p className="mt-1 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">{label}</p>
-          </article>
-        ))}
       </section>
 
       <section className="mx-auto max-w-6xl px-4 py-8">

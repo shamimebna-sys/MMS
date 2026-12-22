@@ -72,6 +72,7 @@ const WARNING = new Set(["pending", "reserved", "hold", "on hold", "processing",
 
 const DANGER = new Set([
   "inactive",
+  "cancel",
   "rejected",
   "cancelled",
   "canceled",

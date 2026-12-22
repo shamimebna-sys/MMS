@@ -92,6 +92,7 @@ import {
   Tags,
   Ticket,
   Truck,
+  UserCheck,
   UserCog,
   UserPen,
   UserPlus,
@@ -110,9 +111,10 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { ShellNotificationItem } from "@/server/dashboard";
 import { logoutAction } from "@/app/login/actions";
 import { Portrait } from "@/components/media/portrait";
 import {
@@ -188,6 +190,7 @@ const ITEM_ICON: Record<string, LucideIcon> = {
   Companies: Building,
   Agencys: Network,
   "Payment Approval": BadgeCheck,
+  "Candidate Approval": UserCheck,
   Teachers: GraduationCap,
   "Document Types": FileType,
   Candidates: Contact,
@@ -222,6 +225,8 @@ const ITEM_ICON: Record<string, LucideIcon> = {
   // Standalone
   Reports: ChartColumn,
   "Agency Candidate List": FileSpreadsheet,
+  "Company License Occupancy Report": FileSpreadsheet,
+  "Agency Invoice Report": FileSpreadsheet,
   Notifications: Bell,
 };
 
@@ -303,6 +308,7 @@ const SECTION_SUMMARY =
 interface NavItemProps {
   href: string;
   label: string;
+  badge?: number;
   icon: LucideIcon;
   isActive: boolean;
   expanded: boolean; // sidebar open?
@@ -310,7 +316,7 @@ interface NavItemProps {
   size?: "primary" | "child";
 }
 
-function NavItem({ href, label, icon: Icon, isActive, expanded, onClick, size = "primary" }: NavItemProps) {
+function NavItem({ href, label, badge, icon: Icon, isActive, expanded, onClick, size = "primary" }: NavItemProps) {
   const minHeight = size === "child" ? CHILD_H : ITEM_H;
   const labelClass =
     size === "child"
@@ -345,7 +351,14 @@ function NavItem({ href, label, icon: Icon, isActive, expanded, onClick, size = 
       )}
       <Icon size={MENU_ICON_SIZE} strokeWidth={1.8} className="shrink-0 text-current" />
       {expanded ? (
-        <span className={`min-w-0 flex-1 whitespace-normal break-words ${labelClass}`}>{label}</span>
+        <>
+          <span className={`min-w-0 flex-1 whitespace-normal break-words ${labelClass}`}>{label}</span>
+          {badge && badge > 0 ? (
+            <span className="ml-auto shrink-0 rounded-full border border-[#C5A059] bg-[#0F172A] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#F8E7C1]">
+              {badge > 99 ? "99+" : badge}
+            </span>
+          ) : null}
+        </>
       ) : (
         <span className="pointer-events-none absolute left-[calc(100%+8px)] top-1/2 z-50 -translate-y-1/2 whitespace-nowrap rounded-md bg-[#263247] px-2.5 py-1.5 text-[13px] font-medium leading-none text-white opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100">
           {label}
@@ -585,12 +598,27 @@ function AccountMenu({
 
 // ── Main component ─────────────────────────────────────────────────────────
 
+function formatRelativeTime(iso: string | null): string {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) return "Just now";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
 export function AppShell({
   groups,
   userName,
   userEmail,
   userAvatar,
   unread,
+  notifications = [],
   children,
   homeHref = "/dashboard",
   profileHref = "/profile",
@@ -601,6 +629,7 @@ export function AppShell({
   userEmail: string;
   userAvatar: string;
   unread: number;
+  notifications?: ShellNotificationItem[];
   children: React.ReactNode;
   homeHref?: string;
   profileHref?: string;
@@ -608,8 +637,13 @@ export function AppShell({
 }) {
   const [open, setOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [localNotes, setLocalNotes] = useState<ShellNotificationItem[]>(notifications);
+  const [unreadCount, setUnreadCount] = useState(unread);
   const { resolvedTheme, setTheme } = useTheme();
   const pathname = usePathname();
+  const router = useRouter();
+  const bellRef = useRef<HTMLDivElement>(null);
   const hrefs = [homeHref, ...groups.flatMap((g) => g.items.map((i) => i.href))];
   const activeGroupTitle = findActiveGroupTitle(pathname, groups, hrefs);
   const [openSection, setOpenSection] = useState<string | null>(() => activeGroupTitle);
@@ -622,6 +656,48 @@ export function AppShell({
     if (activeGroupTitle !== null) {
       setOpenSection(activeGroupTitle);
     }
+  }
+
+  const [prevNotes, setPrevNotes] = useState(notifications);
+  const [prevUnread, setPrevUnread] = useState(unread);
+  if (notifications !== prevNotes || unread !== prevUnread) {
+    setPrevNotes(notifications);
+    setPrevUnread(unread);
+    setLocalNotes(notifications);
+    setUnreadCount(unread);
+  }
+
+  useEffect(() => {
+    if (!bellOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!bellRef.current?.contains(event.target as Node)) {
+        setBellOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setBellOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [bellOpen]);
+
+  function openNotification(item: ShellNotificationItem) {
+    setBellOpen(false);
+    if (!item.isSeen) {
+      setLocalNotes((prev) => prev.map((n) => (n.id === item.id ? { ...n, isSeen: true } : n)));
+      setUnreadCount((prev) => Math.max(0, prev - 1));
+      void fetch("/api/notifications/seen", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id }),
+      }).catch(() => undefined);
+    }
+    const target = item.redirectUrl.startsWith("/") ? item.redirectUrl : `${notificationsHref}/${item.id}`;
+    router.push(target);
   }
 
   useEffect(() => {
@@ -737,6 +813,7 @@ export function AppShell({
                         key={item.href}
                         href={item.href}
                         label={item.label}
+                        badge={item.badge}
                         icon={getItemIcon(item.label, group.title)}
                         isActive={isActive}
                         expanded={open}
@@ -866,18 +943,104 @@ export function AppShell({
 
           {/* Right: notifications, theme, account */}
           <div className="flex shrink-0 items-center gap-1.5">
-            <Link
-              href={notificationsHref}
-              className="relative grid h-9 w-9 place-items-center rounded-lg border border-border/80 bg-card text-foreground/60 transition-colors hover:bg-background hover:text-foreground"
-              aria-label="Notifications"
-            >
-              <Bell className="h-[15px] w-[15px]" />
-              {unread > 0 && (
-                <span className="absolute -right-1 -top-1 min-w-[18px] rounded-full bg-accent px-1 text-center text-[9px] font-bold leading-[18px] text-accent-foreground">
-                  {unread > 99 ? "99+" : unread}
-                </span>
-              )}
-            </Link>
+            <div ref={bellRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setBellOpen((prev) => !prev)}
+                className="relative grid h-9 w-9 place-items-center rounded-lg border border-border/80 bg-card text-foreground/70 transition-colors hover:bg-background hover:text-foreground"
+                aria-label="Notifications"
+                aria-expanded={bellOpen}
+                aria-haspopup="menu"
+              >
+                <Bell className="h-[15px] w-[15px]" />
+                {unreadCount > 0 && (
+                  <span className="absolute -right-1.5 -top-1.5 min-w-[19px] rounded-full border border-[#C5A059] bg-[#0F172A] px-1 text-center text-[10px] font-bold leading-[17px] text-[#F8E7C1] shadow-sm">
+                    {unreadCount > 99 ? "99+" : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {bellOpen ? (
+                <div
+                  role="menu"
+                  aria-label="Recent notifications"
+                  className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-border bg-card shadow-xl sm:w-96"
+                >
+                  <div className="flex items-center justify-between border-b border-border/80 px-4 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13px] font-semibold text-foreground">Notifications</span>
+                      {unreadCount > 0 ? (
+                        <span className="rounded-full border border-[#C5A059] bg-[#0F172A] px-2 py-0.5 text-[10px] font-semibold text-[#F8E7C1]">
+                          {unreadCount} unread
+                        </span>
+                      ) : null}
+                    </div>
+                    <Link
+                      href={notificationsHref}
+                      onClick={() => setBellOpen(false)}
+                      className="text-[12px] font-medium text-foreground/70 hover:text-foreground hover:underline"
+                    >
+                      View all
+                    </Link>
+                  </div>
+
+                  <div className="max-h-80 divide-y divide-border/60 overflow-y-auto">
+                    {localNotes.length === 0 ? (
+                      <p className="px-4 py-6 text-center text-xs text-muted">No notifications yet.</p>
+                    ) : (
+                      localNotes.map((item) => {
+                        const isRegistration =
+                          item.redirectUrl.startsWith("/records/candidates/") ||
+                          item.title.toLowerCase().includes("registration");
+                        const timeLabel = formatRelativeTime(item.createdAt);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => openNotification(item)}
+                            className={`flex w-full flex-col gap-1 px-4 py-3 text-left transition-colors hover:bg-background ${
+                              !item.isSeen ? "bg-amber-50/70 dark:bg-amber-950/20" : ""
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                {!item.isSeen ? (
+                                  <span
+                                    className="h-2 w-2 shrink-0 rounded-full bg-[#C5A059]"
+                                    aria-label="Unread"
+                                  />
+                                ) : null}
+                                <span
+                                  className={`truncate text-[12.5px] ${
+                                    !item.isSeen ? "font-semibold text-foreground" : "font-medium text-foreground/80"
+                                  }`}
+                                >
+                                  {item.title}
+                                </span>
+                              </div>
+                              {timeLabel ? (
+                                <span className="shrink-0 text-[11px] text-muted">{timeLabel}</span>
+                              ) : null}
+                            </div>
+                            {isRegistration ? (
+                              <span className="inline-flex w-fit items-center rounded border border-[#C5A059] bg-[#0F172A] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#F8E7C1]">
+                                PENDING APPROVAL
+                              </span>
+                            ) : null}
+                            {item.message ? (
+                              <p className="line-clamp-2 text-[12px] leading-snug text-foreground/75">
+                                {item.message}
+                              </p>
+                            ) : null}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              ) : null}
+            </div>
 
             <button
               type="button"

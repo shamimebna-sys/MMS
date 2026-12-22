@@ -265,7 +265,7 @@ export async function createPartyRecord(user: AccessUser, resource: ResourceDef,
     id = created.id;
   } else if (resource.table === "companiers") {
     const created = await prisma.companier.create({
-      data: { name: parsed.name, code: parsed.code, mobile: parsed.mobile, email: parsed.email, status: "A", createdAt: now, updatedAt: now },
+      data: { name: parsed.name, code: parsed.code, mobile: parsed.mobile, email: parsed.email, status: "A", createdByUserId: user.id, createdAt: now, updatedAt: now },
       select: { id: true },
     });
     id = created.id;

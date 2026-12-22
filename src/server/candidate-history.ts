@@ -30,9 +30,24 @@ export type CandidateReplacementHistoryEntry = {
   direction: "replaced_by" | "replaced";
 };
 
+export type CandidateResultHistoryEntry = {
+  id: number;
+  examId: number | null;
+  examName: string;
+  examDateTime: string;
+  abroadEx: number | null;
+  localEx: number | null;
+  bl: number | null;
+  skill: number | null;
+  english: number | null;
+  result: string;
+  status: string;
+};
+
 export type CandidateHistories = {
   groupChanges: ClassGroupHistoryEntry[];
   replacements: CandidateReplacementHistoryEntry[];
+  examResults: CandidateResultHistoryEntry[];
 };
 
 function formatEntityLabel(code: string | null | undefined, name: string | null | undefined, fallbackId: number | null): string {
@@ -219,6 +234,7 @@ export async function recordCandidateReplacement(input: {
       positionId: context.positionId,
       positionTitle: context.positionTitle,
       actorName: input.actorName,
+      mapping: "old_replaced_by_new",
     },
     ip: input.ip,
   });
@@ -243,7 +259,7 @@ function metaNumber(meta: Record<string, unknown>, key: string): number | null {
 
 export async function loadCandidateHistories(candidateId: number): Promise<CandidateHistories> {
   try {
-    const [groupRes, replacementRes] = await Promise.all([
+    const [groupRes, replacementRes, examRes] = await Promise.all([
       pool.query<{
         id: string;
         created_at: Date | string;
@@ -272,10 +288,47 @@ export async function loadCandidateHistories(candidateId: number): Promise<Candi
          LEFT JOIN users u ON u.id = al.user_id
          WHERE al.entity_type = 'candidates'
            AND al.action = $2
-           AND (al.entity_id = $1 OR al.metadata->>'replacementCandidateId' = $1)
+           AND (
+             al.entity_id = $1
+             OR al.metadata->>'replacementCandidateId' = $1
+             OR al.metadata->>'replacedCandidateId' = $1
+           )
          ORDER BY al.created_at DESC, al.id DESC
          LIMIT 50`,
         [String(candidateId), CANDIDATE_REPLACEMENT_ACTION],
+      ),
+      pool.query<{
+        id: number;
+        exam_id: number | null;
+        exam_name: string | null;
+        exam_date: Date | string | null;
+        exam_time: string | null;
+        abroad_ex: number | null;
+        local_ex: number | null;
+        bl: number | null;
+        skill: number | null;
+        english: number | null;
+        result: string | null;
+        status: string | null;
+      }>(
+        `SELECT er.id,
+                er.exam_id,
+                e.name AS exam_name,
+                e.exam_date,
+                e.exam_time,
+                er.abroad_ex,
+                er.local_ex,
+                er.bl,
+                er.skill,
+                er.english,
+                btrim(COALESCE(er.result, '')) AS result,
+                btrim(COALESCE(er.status, '')) AS status
+         FROM exam_results er
+         LEFT JOIN exams e ON e.id = er.exam_id
+         WHERE er.candidate_id = $1
+         ORDER BY er.id DESC
+         LIMIT 50`,
+        [candidateId],
       ),
     ]);
 
@@ -300,17 +353,28 @@ export async function loadCandidateHistories(candidateId: number): Promise<Candi
 
     const replacements: CandidateReplacementHistoryEntry[] = replacementRes.rows.map((row) => {
       const meta = asMeta(row.metadata);
-      const replacedId = metaNumber(meta, "replacedCandidateId") ?? Number(row.entity_id ?? candidateId);
-      const replacementId = metaNumber(meta, "replacementCandidateId") ?? 0;
+      const isV2 = metaString(meta, "mapping") === "old_replaced_by_new";
+      const rawReplacedId = metaNumber(meta, "replacedCandidateId") ?? Number(row.entity_id ?? candidateId);
+      const rawReplacementId = metaNumber(meta, "replacementCandidateId") ?? 0;
+      const replacedId = isV2 ? rawReplacedId : rawReplacementId || rawReplacedId;
+      const replacementId = isV2 ? rawReplacementId : rawReplacedId;
+      const replacedCode = isV2 ? metaString(meta, "replacedCandidateCode") : metaString(meta, "replacementCandidateCode");
+      const replacedName = isV2
+        ? metaString(meta, "replacedCandidateName") || `Candidate #${replacedId}`
+        : metaString(meta, "replacementCandidateName") || `Candidate #${replacedId}`;
+      const replacementCode = isV2 ? metaString(meta, "replacementCandidateCode") : metaString(meta, "replacedCandidateCode");
+      const replacementName = isV2
+        ? metaString(meta, "replacementCandidateName") || `Candidate #${replacementId}`
+        : metaString(meta, "replacedCandidateName") || `Candidate #${replacementId}`;
       return {
         id: row.id,
         timestamp: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
         replacedCandidateId: replacedId,
-        replacedCandidateCode: metaString(meta, "replacedCandidateCode"),
-        replacedCandidateName: metaString(meta, "replacedCandidateName") || `Candidate #${replacedId}`,
+        replacedCandidateCode: replacedCode,
+        replacedCandidateName: replacedName,
         replacementCandidateId: replacementId,
-        replacementCandidateCode: metaString(meta, "replacementCandidateCode"),
-        replacementCandidateName: metaString(meta, "replacementCandidateName") || `Candidate #${replacementId}`,
+        replacementCandidateCode: replacementCode,
+        replacementCandidateName: replacementName,
         companierName: metaString(meta, "companierName"),
         licenseNo: metaString(meta, "licenseNo"),
         positionTitle: metaString(meta, "positionTitle"),
@@ -319,8 +383,33 @@ export async function loadCandidateHistories(candidateId: number): Promise<Candi
       };
     });
 
-    return { groupChanges, replacements };
+    const examResults: CandidateResultHistoryEntry[] = examRes.rows.map((row) => {
+      const datePart =
+        row.exam_date instanceof Date
+          ? row.exam_date.toISOString().slice(0, 10)
+          : typeof row.exam_date === "string"
+            ? row.exam_date.trim().slice(0, 10)
+            : "";
+      const timePart = typeof row.exam_time === "string" ? row.exam_time.trim() : "";
+      const examDateTime = [datePart, timePart].filter(Boolean).join(" ") || "—";
+      const examId = row.exam_id != null ? Number(row.exam_id) : null;
+      return {
+        id: Number(row.id),
+        examId,
+        examName: (row.exam_name ?? "").trim() || (examId != null ? `Exam #${examId}` : "Exam"),
+        examDateTime,
+        abroadEx: row.abroad_ex != null ? Number(row.abroad_ex) : null,
+        localEx: row.local_ex != null ? Number(row.local_ex) : null,
+        bl: row.bl != null ? Number(row.bl) : null,
+        skill: row.skill != null ? Number(row.skill) : null,
+        english: row.english != null ? Number(row.english) : null,
+        result: (row.result ?? "").trim(),
+        status: (row.status ?? "").trim(),
+      };
+    });
+
+    return { groupChanges, replacements, examResults };
   } catch {
-    return { groupChanges: [], replacements: [] };
+    return { groupChanges: [], replacements: [], examResults: [] };
   }
 }

@@ -13,6 +13,7 @@ import {
   type FormField,
 } from "@/server/bread-form";
 import { isAgencyUser } from "@/lib/agency-invoice";
+import { loadCandidateHistories } from "@/server/candidate-history";
 import { isTicketInvoiceMoneyReceiptSlug } from "@/lib/ticket-invoice-money-receipts";
 import { requireUser } from "@/server/current-user";
 import { loadAgencyInvoiceFormData } from "@/server/agency-invoice-form";
@@ -139,8 +140,11 @@ export async function RecordComposer({
     );
   }
   const isLicense = slug === "licenses" || slug === "license";
-  const licensePositionsData =
-    form && isLicense ? await loadLicensePositionEditorData(isEdit ? (id ?? null) : null) : null;
+  const isCandidateEdit = isEdit && id != null && (slug === "candidates" || slug === "candidate");
+  const [licensePositionsData, candidateHistories] = await Promise.all([
+    form && isLicense ? loadLicensePositionEditorData(isEdit ? (id ?? null) : null) : Promise.resolve(null),
+    form && isCandidateEdit ? loadCandidateHistories(id) : Promise.resolve(null),
+  ]);
 
   return (
     <BreadForm
@@ -151,6 +155,7 @@ export async function RecordComposer({
       backHref={closeHref}
       error={error}
       modal
+      replacementHistory={candidateHistories?.replacements}
       extraSection={
         licensePositionsData ? (
           <LicensePositionsEditor

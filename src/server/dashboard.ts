@@ -273,12 +273,56 @@ async function moneyTotals(db: DashboardSql, user: AccessUser): Promise<MoneyTot
   return moneyResult.rows.map((item: { type: string; total: string }) => ({ type: item.type.trim(), total: item.total }));
 }
 
-export async function loadShellHeader(userId: number): Promise<{ unread: number }> {
-  const notes = await pool.query(
-    `SELECT COUNT(*)::int AS count FROM notifications WHERE user_id = $1 AND COALESCE(btrim(is_seen), '') NOT IN ('1', 'Y', 'A')`,
-    [userId],
-  );
-  return { unread: Number(notes.rows[0]?.count ?? 0) };
+export type ShellNotificationItem = {
+  id: number;
+  title: string;
+  message: string;
+  redirectUrl: string;
+  isSeen: boolean;
+  createdAt: string | null;
+};
+
+export async function loadShellHeader(userId: number): Promise<{
+  unread: number;
+  notifications: ShellNotificationItem[];
+}> {
+  const [notes, list] = await Promise.all([
+    pool.query(
+      `SELECT COUNT(*)::int AS count FROM notifications WHERE user_id = $1 AND COALESCE(btrim(is_seen), '') NOT IN ('1', 'Y', 'A')`,
+      [userId],
+    ),
+    pool.query<{
+      id: number;
+      title: string | null;
+      message: string | null;
+      redirect_url: string | null;
+      is_seen: string | null;
+      created_at: Date | string | null;
+    }>(
+      `SELECT id, title, message, redirect_url, is_seen, created_at
+       FROM notifications
+       WHERE user_id = $1
+       ORDER BY id DESC
+       LIMIT 8`,
+      [userId],
+    ),
+  ]);
+  return {
+    unread: Number(notes.rows[0]?.count ?? 0),
+    notifications: list.rows.map((row) => ({
+      id: Number(row.id),
+      title: (row.title ?? "").trim() || "Notification",
+      message: (row.message ?? "").trim(),
+      redirectUrl: (row.redirect_url ?? "").trim(),
+      isSeen: ["1", "Y", "A"].includes((row.is_seen ?? "").trim().toUpperCase()),
+      createdAt:
+        row.created_at instanceof Date
+          ? row.created_at.toISOString()
+          : row.created_at
+            ? String(row.created_at)
+            : null,
+    })),
+  };
 }
 
 async function readDashboard(db: DashboardSql, user: AccessUser): Promise<DashboardData> {

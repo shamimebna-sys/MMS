@@ -1,10 +1,11 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { candidateSchema } from "@/features/candidates/schema";
 import { partySchema } from "@/features/parties/schema";
 import { paymentSchema } from "@/features/payments/schema";
-import { prisma } from "@/lib/db";
+import { prisma, pool } from "@/lib/db";
 import { requestIp, requireUser } from "@/server/current-user";
 import { createCandidateRecord, createPartyRecord, createPaymentRecord, softDeleteRecord, updateCandidateRecord } from "@/server/mutations";
 import { getResource, resolveResource, visibilitySql } from "@/server/resources";
@@ -13,8 +14,70 @@ import { readPaymentFacts, syncPaymentChange, withPgTransaction } from "@/server
 import { writeAudit } from "@/server/audit";
 import { canMutateTable, hasFullAccess } from "@/lib/auth/permissions";
 import { validateCurrencyExchangeRate } from "@/lib/currency-rate";
+import { parseReviewAgentId, parseReviewDecision, type ReviewDecision } from "@/lib/candidate-registration-review";
+import { reviewPendingCandidate } from "@/server/candidate-registration-review";
 
 export type ActionState = { error?: string };
+export type ReviewActionState = { ok?: boolean; error?: string; decision?: ReviewDecision };
+
+/** Approve or reject a pending self-registered candidate from client forms (returns inline state and revalidates). */
+export async function reviewCandidateRegistrationStateAction(
+  _prevState: ReviewActionState | undefined,
+  formData: FormData,
+): Promise<ReviewActionState> {
+  const user = await requireUser();
+  const candidateId = Number(formData.get("candidate_id"));
+  const decision = parseReviewDecision(formData.get("decision"));
+  if (!Number.isInteger(candidateId) || candidateId <= 0 || !decision) {
+    return { ok: false, error: "Invalid review request." };
+  }
+  const agentId = parseReviewAgentId(formData.get("agent_id"));
+  try {
+    await reviewPendingCandidate(user, { candidateId, decision, agentId }, await requestIp());
+  } catch (error) {
+    console.error("[candidate-approval] reviewPendingCandidate failed:", {
+      candidateId,
+      decision,
+      agentId,
+      userId: user.id,
+      error,
+    });
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Could not review this registration.",
+    };
+  }
+  revalidatePath("/records/candidates");
+  revalidatePath(`/records/candidates/${candidateId}`);
+  revalidatePath("/records/candidate-approval");
+  revalidatePath("/records/notifications");
+  return { ok: true, decision };
+}
+
+/** Approve or reject a pending self-registered candidate. RBAC is enforced in reviewPendingCandidate. */
+export async function reviewCandidateRegistrationAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const candidateId = Number(formData.get("candidate_id"));
+  const decision = parseReviewDecision(formData.get("decision"));
+  const back = `/records/candidates/${Number.isInteger(candidateId) ? candidateId : ""}`;
+  if (!Number.isInteger(candidateId) || candidateId <= 0 || !decision) redirect("/records/candidates");
+  try {
+    await reviewPendingCandidate(
+      user,
+      { candidateId, decision, agentId: parseReviewAgentId(formData.get("agent_id")) },
+      await requestIp(),
+    );
+  } catch (error) {
+    console.error("[candidate-approval] reviewCandidateRegistrationAction failed:", error);
+    const message = error instanceof Error ? error.message : "Could not review this registration.";
+    redirect(`${back}?error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath("/records/candidates");
+  revalidatePath(`/records/candidates/${candidateId}`);
+  revalidatePath("/records/candidate-approval");
+  revalidatePath("/records/notifications");
+  redirect(`${back}?saved=${decision === "approve" ? "approved" : "rejected"}`);
+}
 
 function values(formData: FormData): Record<string, string> {
   const output: Record<string, string> = {};
@@ -117,22 +180,30 @@ export async function approvePaymentAction(formData: FormData): Promise<void> {
   const resource = resolveResource("payments");
   if (!resource) return;
 
+  const rawSubmittedRate = formData.get("exchange_rate");
+  const submittedRate = typeof rawSubmittedRate === "string" ? rawSubmittedRate.trim() : "";
+
   let validationError: string | null = null;
   const approved = await withPgTransaction(async (db) => {
     const before = await readPaymentFacts(db, id, true);
     if (!before || before.status === "A") return false;
+    const effectiveRate = submittedRate || before.exchangeRate;
     const rateCheck = validateCurrencyExchangeRate({
       currencyId: before.currencyId,
-      exchangeRate: before.exchangeRate,
+      exchangeRate: effectiveRate,
     });
     if (!rateCheck.ok) {
       validationError = rateCheck.error;
       return false;
     }
-    const params: unknown[] = [id, user.id];
+    const params: unknown[] = [id, user.id, rateCheck.exchangeRate];
     const visibility = visibilitySql(resource, user, params).replace(/\$(\d+)/g, (_m, n: string) => `$${Number(n)}`);
     const updated = await db.query(
-      `UPDATE payments SET status = 'A', updated_by = $2, updated_at = NOW()
+      `UPDATE payments
+       SET status = 'A',
+           exchange_rate = $3::numeric,
+           updated_by = $2,
+           updated_at = NOW()
        WHERE id = $1 AND id IN (SELECT id FROM payments WHERE ${visibility})`,
       params,
     );
@@ -146,6 +217,49 @@ export async function approvePaymentAction(formData: FormData): Promise<void> {
   }
   if (approved) {
     await writeAudit({ userId: user.id, action: "approve", entityType: "payments", entityId: String(id), ip: await requestIp() });
+  }
+  redirect("/records/payments");
+}
+
+export async function rejectPaymentAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const id = Number(formData.get("id"));
+  if (!Number.isInteger(id) || id <= 0) return;
+  if (!canMutateTable(user, "payments", "edit")) return;
+  const resource = resolveResource("payments");
+  if (!resource) return;
+
+  const rawComment = formData.get("comment");
+  const comment = typeof rawComment === "string" ? rawComment.trim().slice(0, 255) : "";
+
+  const rejected = await withPgTransaction(async (db) => {
+    const before = await readPaymentFacts(db, id, true);
+    if (!before || before.status === "A" || before.status === "R") return false;
+    const params: unknown[] = [id, user.id, comment];
+    const visibility = visibilitySql(resource, user, params).replace(/\$(\d+)/g, (_m, n: string) => `$${Number(n)}`);
+    const updated = await db.query(
+      `UPDATE payments
+       SET status = 'R',
+           remarks = COALESCE(NULLIF($3, ''), remarks),
+           updated_by = $2,
+           updated_at = NOW()
+       WHERE id = $1 AND id IN (SELECT id FROM payments WHERE ${visibility})`,
+      params,
+    );
+    if ((updated.rowCount ?? 0) === 0) return false;
+    await syncPaymentChange(db, before, id);
+    return true;
+  });
+
+  if (rejected) {
+    await writeAudit({
+      userId: user.id,
+      action: "reject",
+      entityType: "payments",
+      entityId: String(id),
+      metadata: comment ? { comment } : undefined,
+      ip: await requestIp(),
+    });
   }
   redirect("/records/payments");
 }
@@ -234,4 +348,94 @@ export async function quickAddPositionAction(
     ip: await requestIp(),
   });
   return { option: { id: String(created.id), title: created.title } };
+}
+
+function parseOptionalInt(raw: string): number | null | "invalid" {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!/^-?\d+$/.test(trimmed)) return "invalid";
+  const num = Number(trimmed);
+  if (!Number.isSafeInteger(num)) return "invalid";
+  return num;
+}
+
+export async function publishExamResultAction(input: {
+  id: number;
+  abroadEx: string;
+  localEx: string;
+  bl: string;
+  skill: string;
+  english: string;
+  result: string;
+}): Promise<{ ok: true; status: string } | { ok: false; error: string }> {
+  const user = await requireUser();
+  if (!canMutateTable(user, "exam_results", "edit")) {
+    return { ok: false, error: "You do not have permission to publish exam results." };
+  }
+  const id = Number(input.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return { ok: false, error: "Invalid exam result record." };
+  }
+
+  const abroadEx = parseOptionalInt(input.abroadEx);
+  const localEx = parseOptionalInt(input.localEx);
+  const bl = parseOptionalInt(input.bl);
+  const skill = parseOptionalInt(input.skill);
+  const english = parseOptionalInt(input.english);
+  if (
+    abroadEx === "invalid" ||
+    localEx === "invalid" ||
+    bl === "invalid" ||
+    skill === "invalid" ||
+    english === "invalid"
+  ) {
+    return { ok: false, error: "Scores must be whole numbers." };
+  }
+
+  const result = input.result.trim();
+  if (!result || result.toLowerCase() === "select one") {
+    return { ok: false, error: "Please select a Result before publishing." };
+  }
+  if (result.length > 5) {
+    return { ok: false, error: "Result value is too long." };
+  }
+
+  const resource = resolveResource("exam_results");
+  if (!resource) return { ok: false, error: "Exam results resource is unavailable." };
+
+  const params: unknown[] = [id];
+  const visibility = visibilitySql(resource, user, params);
+  const check = await pool.query<{ id: number }>(
+    `SELECT id FROM exam_results WHERE id = $1 AND (${visibility}) LIMIT 1`,
+    params,
+  );
+  if (check.rows.length === 0) {
+    return { ok: false, error: "Record not found or outside your scope." };
+  }
+
+  await pool.query(
+    `UPDATE exam_results
+     SET abroad_ex = $1,
+         local_ex = $2,
+         bl = $3,
+         skill = $4,
+         english = $5,
+         result = $6,
+         status = 'A',
+         updated_at = NOW()
+     WHERE id = $7`,
+    [abroadEx, localEx, bl, skill, english, result || null, id],
+  );
+
+  await writeAudit({
+    userId: user.id,
+    action: "update",
+    entityType: "exam_results",
+    entityId: String(id),
+    metadata: { abroadEx, localEx, bl, skill, english, result: result || null, status: "A" },
+    ip: await requestIp(),
+  });
+
+  revalidatePath("/records/exam-results");
+  return { ok: true, status: "A" };
 }

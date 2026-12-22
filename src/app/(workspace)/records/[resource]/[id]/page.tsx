@@ -27,7 +27,11 @@ import { canOperateClassSchedule, isClassScheduleSlug } from "@/lib/class-schedu
 import { canOperateEuroToBdtRate, isEuroToBdtRateSlug } from "@/lib/euro-to-bdt-rates";
 import { canOperateCurrency, isCurrencySlug } from "@/lib/currencies";
 import { canOperateTicketInvoiceMoneyReceipt, isTicketInvoiceMoneyReceiptSlug } from "@/lib/ticket-invoice-money-receipts";
-import { canBrowseTable, canMutateTable, hasGrant } from "@/lib/auth/permissions";
+import { canBrowseTable, canMutateTable, hasFullAccess, hasGrant } from "@/lib/auth/permissions";
+import { pool } from "@/lib/db";
+import { CandidateRegistrationReview } from "@/components/records/candidate-registration-review";
+import { canReviewCandidateRegistrations } from "@/lib/candidate-registration-review";
+import { listReviewAgents, loadPendingRegistration } from "@/server/candidate-registration-review";
 import { displayValue } from "@/lib/utils";
 import { readBread, readCandidateDetailAccess } from "@/server/browse";
 import { requireUser } from "@/server/current-user";
@@ -86,6 +90,16 @@ export default async function RecordDetailPage({
     return <p className="text-sm text-muted">You do not have access to this record.</p>;
   }
   if (resource?.slug === "candidates") {
+    if (canReviewCandidateRegistrations(user) && !hasFullAccess(user)) {
+      const pending = await loadPendingRegistration(numericId);
+      if (pending) {
+        return (
+          <div className="record-canvas">
+            <CandidateRegistrationReview pending={pending} agents={await listReviewAgents()} error={query.error} />
+          </div>
+        );
+      }
+    }
     let visible: boolean | null = null;
     try {
       visible = await readCandidateDetailAccess(user, numericId);
@@ -121,6 +135,22 @@ export default async function RecordDetailPage({
   const announcementClassGroups = announcementVisible ? await loadAnnouncementClassGroups(numericId) : null;
   const notificationVisible = bread?.table === "notifications" || resource?.table === "notifications";
   const notificationClassGroups = notificationVisible ? await loadNotificationClassGroups(numericId) : null;
+  let notificationRedirectUrl: string | null = null;
+  if (notificationVisible) {
+    const noteRes = await pool.query<{ redirect_url: string | null; user_id: number | null }>(
+      `SELECT redirect_url, user_id FROM notifications WHERE id = $1 LIMIT 1`,
+      [numericId],
+    );
+    const noteRow = noteRes.rows[0];
+    const url = (noteRow?.redirect_url ?? "").trim();
+    if (url.startsWith("/records/")) notificationRedirectUrl = url;
+    if (noteRow?.user_id === user.id) {
+      await pool.query(`UPDATE notifications SET is_seen = 'Y', updated_at = NOW() WHERE id = $1 AND user_id = $2`, [
+        numericId,
+        user.id,
+      ]);
+    }
+  }
   const userVisible = bread?.table === "users" || resource?.table === "users";
   const experiences = userVisible ? await loadExperiences(numericId) : null;
   const educations = userVisible ? await loadEducations(numericId) : null;
@@ -169,6 +199,11 @@ export default async function RecordDetailPage({
           <p className="record-lead">Review the details stored on this record.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {notificationRedirectUrl ? (
+            <Link href={notificationRedirectUrl} className="listing-cta">
+              Open Candidate Record
+            </Link>
+          ) : null}
           {bread ? (
             <RowActions
               slug={listSlug}

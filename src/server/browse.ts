@@ -8,6 +8,7 @@ import { euroToBdtRateDataType, euroToBdtRateFieldRows, isEuroToBdtRateSlug } fr
 import { currencyDataType, currencyFieldRows, isCurrencySlug } from "@/lib/currencies";
 import { isTicketInvoiceMoneyReceiptSlug, ticketInvoiceMoneyReceiptDataType, ticketInvoiceMoneyReceiptFieldRows } from "@/lib/ticket-invoice-money-receipts";
 import { IMMIGRATION_RECIPE_SQL_FILTER, immigrationRecipeDataType, immigrationRecipeFieldRows, isImmigrationRecipeSlug } from "@/lib/immigration-recipes";
+import { normalizeCompanyContactType } from "@/lib/company-contact-type";
 import { pool } from "@/lib/db";
 import { statusLabel } from "@/lib/utils";
 import { assertCanRead, quoteIdent, resolveResource, visibilitySql, type ResourceDef, type ScopeMode } from "@/server/resources";
@@ -251,6 +252,15 @@ function paymentStatusLabel(value: string): string {
   return value.trim();
 }
 
+function invoiceStatusLabel(value: string): string {
+  const code = value.trim().toUpperCase();
+  if (code === "A" || code === "ACTIVE") return "Active";
+  if (code === "I" || code === "INACTIVE" || code === "C" || code === "CANCEL" || code === "CANCELLED" || code === "CANCELED") {
+    return "Cancel";
+  }
+  return statusLabel(value);
+}
+
 function formatCleanAmount(value: string): string {
   if (!/^-?\d+\.\d+$/.test(value)) return value;
   return value.replace(/\.?0+$/, "");
@@ -259,9 +269,17 @@ function formatCleanAmount(value: string): string {
 function formatCell(label: string, value: unknown, table?: string): string {
   const text = value == null ? "" : String(value).trim();
   if (label === "Status" || label.endsWith(" Status")) {
+    if (table === "invoices") return invoiceStatusLabel(text);
     return table === "payments" || table === "ticket_invoices" ? paymentStatusLabel(text) : statusLabel(text);
   }
   if (table === "ticket_invoices" && label.toLowerCase() === "total") return formatCleanAmount(text);
+  if (table === "invoices" && label.toLowerCase() === "amount") {
+    if (!text) return "—";
+    const num = Number(text);
+    return Number.isFinite(num)
+      ? num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      : text;
+  }
   if (label.toLowerCase() === "balance") {
     if (!text || text === "—") return "0";
     const cleaned = formatCleanAmount(text);
@@ -302,6 +320,32 @@ export async function listBread(
   assertCanRead(user, resource);
   const built = piecesFor(await breadFields(type, "browse"), type.table, columns);
   if (built.selects.length === 0) return null;
+  if (type.table === "invoices") {
+    if (own.has("country_ids")) {
+      const countryPiece = built.selects.find((s) => s.label.trim().toLowerCase() === "country");
+      if (countryPiece) {
+        countryPiece.sql = `COALESCE(
+          NULLIF((
+            SELECT string_agg(COALESCE(NULLIF(btrim(c2.name), ''), '#' || c2.id::text), ', ' ORDER BY ord.pos)
+            FROM unnest(string_to_array(COALESCE(NULLIF(btrim(t.country_ids), ''), NULLIF(t.country_id::text, '')), ',')) WITH ORDINALITY AS ord(val, pos)
+            JOIN countries c2 ON c2.id::text = btrim(ord.val)
+            WHERE btrim(ord.val) <> ''
+          ), ''),
+          ''
+        )`;
+      }
+    }
+    if (!built.selects.some((s) => s.label.toLowerCase() === "amount")) {
+      const amountPiece: SelectPiece = {
+        key: `c${built.selects.length}`,
+        label: "Amount",
+        sql: `(SELECT CASE WHEN COUNT(*) = 0 THEN '' ELSE COALESCE(SUM(COALESCE(il.total_amount, 0)), 0)::numeric(14,2)::text END FROM invoice_lines il WHERE il.invoice_id = t.id)`,
+      };
+      const statusIdx = built.selects.findIndex((s) => s.label.trim().toLowerCase() === "status");
+      if (statusIdx >= 0) built.selects.splice(statusIdx + 1, 0, amountPiece);
+      else built.selects.push(amountPiece);
+    }
+  }
   const params: unknown[] = [];
   const visibility = visibilitySql(resource, user, params);
   const clauses = [`t.id IN (SELECT id FROM ${quoteIdent(type.table)} WHERE ${visibility})`];
@@ -339,7 +383,12 @@ export async function listBread(
   const count = await pool.query(`SELECT COUNT(*)::int AS count FROM ${quoteIdent(type.table)} t WHERE ${where}`, params);
   const listParams = params.slice();
   listParams.push(size, (safePage - 1) * size);
-  const orderSql = type.table === "agents" ? "t.id DESC" : latestSavedOrderSql("t", own);
+  const orderSql =
+    type.table === "agents"
+      ? "t.id DESC"
+      : type.table === "payments" && own.has("status")
+        ? `CASE WHEN UPPER(btrim(COALESCE(t.status::text, ''))) IN ('A', 'APPROVED') THEN 1 ELSE 0 END ASC, ${latestSavedOrderSql("t", own)}`
+        : latestSavedOrderSql("t", own);
   const listed = await pool.query(
     `SELECT t.id, ${built.selects.map((piece) => `${piece.sql} AS ${piece.key}`).join(", ")}
      FROM ${quoteIdent(type.table)} t
@@ -392,12 +441,124 @@ export async function readBread(user: AccessUser, slug: string, id: number): Pro
   );
   const row = result.rows[0] as Record<string, unknown> | undefined;
   if (!row) return null;
+  const fieldsList = built.selects.map((piece) => ({
+    label: piece.label,
+    value: formatCell(piece.label, row[piece.key], type.table),
+  }));
+  if (type.table === "document_types" && own.has("file_path") && !fieldsList.some((f) => f.label.toLowerCase() === "document" || f.label.toLowerCase() === "file")) {
+    const docRes = await pool.query<{ file_path: string | null }>(
+      `SELECT file_path FROM document_types WHERE id = $1 LIMIT 1`,
+      [id],
+    );
+    fieldsList.push({
+      label: "Document",
+      value: formatCell("Document", docRes.rows[0]?.file_path ?? "", type.table),
+    });
+  }
+  if (type.table === "licenses" && own.has("ame") && !fieldsList.some((f) => f.label.toLowerCase() === "a.m.e")) {
+    const extraRes = await pool.query<{ ame: string | null }>(
+      `SELECT ame FROM licenses WHERE id = $1 LIMIT 1`,
+      [id],
+    );
+    const ameVal = extraRes.rows[0]?.ame ?? "";
+    const licenseNoIdx = fieldsList.findIndex((f) => f.label.toLowerCase() === "license no");
+    const ameField = { label: "A.M.E", value: formatCell("A.M.E", ameVal, type.table) };
+    if (licenseNoIdx >= 0) fieldsList.splice(licenseNoIdx + 1, 0, ameField);
+    else fieldsList.unshift(ameField);
+  }
+  if (type.table === "companiers") {
+    const compSelects = [
+      own.has("code") ? "c.code" : "NULL::text AS code",
+      own.has("owner_name") ? "c.owner_name" : "NULL::text AS owner_name",
+      own.has("contact_type") ? "c.contact_type" : "NULL::text AS contact_type",
+      own.has("id_no") ? "c.id_no" : "NULL::text AS id_no",
+      own.has("id_file_path") ? "c.id_file_path" : "NULL::text AS id_file_path",
+      own.has("license_no") ? "c.license_no" : "NULL::text AS license_no",
+      own.has("vat_no") ? "c.vat_no" : "NULL::text AS vat_no",
+      own.has("owner_mobile") ? "c.owner_mobile" : "NULL::text AS owner_mobile",
+      own.has("owner_email") ? "c.owner_email" : "NULL::text AS owner_email",
+      own.has("employer_liability_expire_date")
+        ? "to_char(c.employer_liability_expire_date, 'YYYY-MM-DD') AS employer_liability_expire_date"
+        : "NULL::text AS employer_liability_expire_date",
+      own.has("employer_liability_file_path") ? "c.employer_liability_file_path" : "NULL::text AS employer_liability_file_path",
+      own.has("rental_agreement_file_path") ? "c.rental_agreement_file_path" : "NULL::text AS rental_agreement_file_path",
+      own.has("country_id") ? "ct.name AS country_name" : "NULL::text AS country_name",
+    ];
+    const compJoin = own.has("country_id") ? "LEFT JOIN countries ct ON ct.id = c.country_id" : "";
+    const compRes = await pool.query<Record<string, unknown>>(
+      `SELECT ${compSelects.join(", ")} FROM companiers c ${compJoin} WHERE c.id = $1 LIMIT 1`,
+      [id],
+    );
+    const compRow = compRes.rows[0];
+    if (compRow) {
+      const entityType =
+        String(compRow.owner_name ?? "").trim().toLowerCase() === "individual" ? "Individual" : "Company";
+      const contactType = normalizeCompanyContactType(
+        entityType,
+        compRow.contact_type != null ? String(compRow.contact_type) : "",
+      );
+      const isCompany = entityType === "Company";
+      const showIndividualId =
+        !isCompany && (contactType === "Domestic" || contactType === "Agriculture Labour");
+
+      if (!isCompany) {
+        for (let i = fieldsList.length - 1; i >= 0; i--) {
+          if (fieldsList[i]?.label.toLowerCase() === "logo") {
+            fieldsList.splice(i, 1);
+          }
+        }
+      }
+
+      const hasLabel = (label: string) => fieldsList.some((f) => f.label.toLowerCase() === label.toLowerCase());
+      const pushIfMissing = (label: string, val: unknown) => {
+        if (!hasLabel(label)) {
+          fieldsList.push({ label, value: formatCell(label, val, type.table) });
+        }
+      };
+
+      if (!hasLabel("Contact Type")) {
+        const contactField = { label: "Contact Type", value: formatCell("Contact Type", contactType, type.table) };
+        const nameIdx = fieldsList.findIndex((f) => f.label.toLowerCase() === "name");
+        if (nameIdx >= 0) fieldsList.splice(nameIdx + 1, 0, contactField);
+        else fieldsList.unshift(contactField);
+      }
+
+      if (showIndividualId) {
+        if (own.has("id_no")) pushIfMissing("ID No", compRow.id_no);
+        if (own.has("id_file_path")) pushIfMissing("ID Upload", compRow.id_file_path);
+      }
+
+      if (own.has("employer_liability_expire_date")) {
+        pushIfMissing("Employer Liability Expired Date", compRow.employer_liability_expire_date);
+      }
+      if (own.has("employer_liability_file_path")) {
+        pushIfMissing("Employer Liability Upload", compRow.employer_liability_file_path);
+      }
+      if (own.has("rental_agreement_file_path")) {
+        pushIfMissing("Rental Agreement", compRow.rental_agreement_file_path);
+      }
+
+      const optionalExtras: Array<[string, unknown]> = [
+        ["Code", compRow.code],
+        ["Country", compRow.country_name],
+        ["License No", compRow.license_no],
+        ["VAT No", compRow.vat_no],
+        ["Owner Mobile", compRow.owner_mobile],
+        ["Owner Email", compRow.owner_email],
+      ];
+      for (const [label, val] of optionalExtras) {
+        if (val != null && String(val).trim() !== "") {
+          pushIfMissing(label, val);
+        }
+      }
+    }
+  }
   return {
     title: type.title,
     slug: type.slug,
     table: type.table,
     id,
-    fields: built.selects.map((piece) => ({ label: piece.label, value: formatCell(piece.label, row[piece.key], type.table) })),
+    fields: fieldsList,
   };
 }
 

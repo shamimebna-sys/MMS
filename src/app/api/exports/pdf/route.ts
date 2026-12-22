@@ -10,7 +10,8 @@ import { loadAgencyCandidateListReport } from "@/server/agency-candidate-report"
 import { canAccessAgentCandidatePdf } from "@/lib/candidate-agent-scope";
 import { loadAgentCandidateListReport } from "@/server/agent-candidate-report";
 import { loadCandidateCvData } from "@/server/candidate-cv";
-import { candidateCvPdfBuffer, pdfBuffer, receiptVoucherPdfBuffer, ticketInvoicePdfBuffer, type PdfOptions, type PdfSection } from "@/server/exports";
+import { loadExamResultsPage } from "@/server/exam-results";
+import { candidateCvPdfBuffer, examResultSheetPdfBuffer, pdfBuffer, receiptVoucherPdfBuffer, ticketInvoicePdfBuffer, type PdfOptions, type PdfSection } from "@/server/exports";
 import { amountToWords } from "@/lib/amount-words";
 import { canOperateTicketInvoiceMoneyReceipt } from "@/lib/ticket-invoice-money-receipts";
 import { canOperateMoneyReceipt } from "@/lib/money-receipts";
@@ -114,6 +115,40 @@ export async function GET(request: Request) {
         headers: {
           "Content-Type": "application/pdf",
           "Content-Disposition": `inline; filename="candidate-cv-${safeCode}.pdf"`,
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+          Pragma: "no-cache",
+          Expires: "0",
+        },
+      });
+    } else if (url.searchParams.get("kind") === "exam-results") {
+      const examId = Number(url.searchParams.get("examId"));
+      if (!Number.isInteger(examId) || examId <= 0) {
+        return new Response("Invalid examId.", { status: 400 });
+      }
+      let data: Awaited<ReturnType<typeof loadExamResultsPage>> = null;
+      try {
+        data = await loadExamResultsPage(user, examId, { all: true });
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("access")) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        throw error;
+      }
+      if (!data) {
+        return new Response("Not found", { status: 404 });
+      }
+      const body = await examResultSheetPdfBuffer(data);
+      await writeAudit({
+        userId: user.id,
+        action: "export_pdf",
+        entityType: "exam_results",
+        entityId: String(examId),
+        ip: await requestIp(),
+      });
+      return new Response(new Uint8Array(body), {
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `inline; filename="exam-results-${examId}.pdf"`,
           "Cache-Control": "no-store, no-cache, must-revalidate",
           Pragma: "no-cache",
           Expires: "0",

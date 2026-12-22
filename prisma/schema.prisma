@@ -232,6 +232,7 @@ model Candidate {
   twitterLink String? @map("twitter_link") @db.VarChar(250)
   instagramLink String? @map("instagram_link") @db.VarChar(250)
   position String? @db.VarChar(250)
+  appliedPosition String? @map("applied_position") @db.VarChar(255)
   skillCertificateFilePath String? @map("skill_certificate_file_path") @db.Text
   height String? @db.VarChar(100)
   weight String? @db.VarChar(100)
@@ -385,10 +386,13 @@ model Companier {
   idFilePath String? @map("id_file_path") @db.Text
   employerLiabilityExpireDate DateTime? @map("employer_liability_expire_date") @db.Date
   employerLiabilityFilePath String? @map("employer_liability_file_path") @db.Text
+  rentalAgreementFilePath String? @map("rental_agreement_file_path") @db.Text
+  createdByUserId Int? @map("created_by_user_id")
   createdAt DateTime? @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime? @map("updated_at") @db.Timestamptz(6)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
   @@index([countryId])
+  @@index([createdByUserId])
   candidateCompanierLinks Candidate[] @relation("Candidate_companierId")
   invoiceCompanierLinks Invoice[] @relation("Invoice_companierId")
   licenseCompanierLinks License[] @relation("License_companierId")
@@ -509,6 +513,7 @@ model DocumentType {
   createdAt DateTime? @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime? @map("updated_at") @db.Timestamptz(6)
   serialNo Int? @map("serial_no")
+  filePath String? @map("file_path") @db.Text
   @@map("document_types")
 }
 
@@ -728,6 +733,7 @@ model Invoice {
   companierId Int? @map("companier_id")
   service String? @db.VarChar(100)
   countryId Int? @map("country_id")
+  countryIds String? @map("country_ids") @db.Text
   createdAt DateTime? @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime? @map("updated_at") @db.Timestamptz(6)
   ownerName String? @map("owner_name") @db.VarChar(255)

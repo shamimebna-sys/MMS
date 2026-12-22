@@ -1,5 +1,6 @@
 import type { AccessUser } from "@/lib/auth/permissions";
 import { canViewAgentWiseCandidates, resolveEffectiveAgentFilter } from "@/lib/candidate-agent-scope";
+import { canReviewCandidateRegistrations } from "@/lib/candidate-registration-review";
 import { LIVE_STATUS_CASE } from "@/lib/candidate-live-status";
 import { CANDIDATE_BOARD_ORDER_BY } from "@/lib/labour-expiry";
 import { pool } from "@/lib/db";
@@ -15,6 +16,7 @@ export type CandidateFilters = {
   agency: string;
   company: string;
   position: string;
+  status?: string;
   page: number;
 };
 
@@ -78,6 +80,11 @@ function whereFor(filters: CandidateFilters, user: AccessUser): { sql: string; p
   if (positionId != null) {
     params.push(positionId);
     clauses.push(`c.position_id = $${params.length}`);
+  }
+  if ((filters.status ?? "").trim().toUpperCase() === "P") {
+    clauses.push(`UPPER(btrim(COALESCE(c.status, ''))) = 'P'`);
+  } else {
+    clauses.push(`UPPER(btrim(COALESCE(c.status, ''))) <> 'P'`);
   }
   const term = filters.q.trim();
   if (term) {
@@ -174,9 +181,10 @@ export async function listCandidateBoard(user: AccessUser, filters: CandidateFil
   const agencyPanel = user.roleName === "Agency" || user.roleName === "Agencier";
   const selectedGroupId = agencyPanel ? null : numericId(filters.group);
   const canSwitchAgents = canViewAgentWiseCandidates(user);
+  const canReview = canReviewCandidateRegistrations(user);
   const scopeParams: unknown[] = [];
   const scoped = candidateFilterSql(user, scopeParams);
-  const [countResult, rowsResult, groups, agents, agencies, companies, positions, selectedGroupRes] = await Promise.all([
+  const [countResult, rowsResult, groups, agents, agencies, companies, positions, selectedGroupRes, pendingCountRes] = await Promise.all([
     pool.query(`SELECT COUNT(*)::int AS count FROM candidates c WHERE ${where.sql}`, where.params),
     pool.query(
       `SELECT ${SELECT_LIST} ${FROM} WHERE ${where.sql} ORDER BY ${CANDIDATE_BOARD_ORDER_BY} LIMIT ${CANDIDATE_PAGE_SIZE} OFFSET ${(page - 1) * CANDIDATE_PAGE_SIZE}`,
@@ -232,6 +240,12 @@ export async function listCandidateBoard(user: AccessUser, filters: CandidateFil
         [selectedGroupId],
       )
       : Promise.resolve(null),
+    canReview
+      ? pool.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count FROM candidates WHERE ${scoped} AND UPPER(btrim(COALESCE(status, ''))) = 'P'`,
+          scopeParams,
+        )
+      : Promise.resolve(null),
   ]);
   const selectedGroupRow = selectedGroupRes?.rows[0] ?? null;
   const activeGroupLabel = selectedGroupRow?.label?.trim() || null;
@@ -240,10 +254,12 @@ export async function listCandidateBoard(user: AccessUser, filters: CandidateFil
       ? [{ id: String(selectedGroupRow.id), label: selectedGroupRow.label }, ...groups]
       : groups;
   const total = Number(countResult.rows[0]?.count ?? 0);
+  const pendingCount = Number(pendingCountRes?.rows[0]?.count ?? 0);
   return {
     rows: rowsResult.rows.map((row) => mapRow(row as Record<string, unknown>)),
     page,
     total,
+    pendingCount,
     pageSize: CANDIDATE_PAGE_SIZE,
     activeGroupLabel,
     options: { groups: groupOptions, agents, agencies, companies, positions },

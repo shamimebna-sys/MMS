@@ -11,9 +11,12 @@ export type RawAgentPayment = {
   type: string;
   payment_method: string;
   payment_date: string;
+  payment_time: string;
   bank_name: string;
   acc_no: string;
   account_name: string;
+  payment_receiver: string;
+  payment_received_location: string;
   amount: string;
   currency_id: number | null;
   currency_name: string;
@@ -25,6 +28,7 @@ export type RawAgentPayment = {
   cheque_file_path: string;
   candidate_label: string;
   sub_agent_label: string;
+  agent_label: string;
 };
 
 export type AgentPaymentLedgerEntry = RawAgentPayment & {
@@ -62,9 +66,12 @@ export async function loadAgentPaymentLedger(
               btrim(COALESCE(p.type, '')) AS type,
               btrim(COALESCE(p.payment_method, '')) AS payment_method,
               COALESCE(to_char(p.payment_date, 'YYYY-MM-DD'), '') AS payment_date,
+              COALESCE(p.payment_time, '') AS payment_time,
               COALESCE(p.bank_name, '') AS bank_name,
               COALESCE(p.acc_no, '') AS acc_no,
               COALESCE(p.account_name, '') AS account_name,
+              COALESCE(p.payment_receiver, '') AS payment_receiver,
+              COALESCE(p.payment_received_location, '') AS payment_received_location,
               COALESCE(p.amount, 0)::text AS amount,
               p.currency_id,
               COALESCE(NULLIF(btrim(c.short_name), ''), CASE WHEN p.currency_id = 1 THEN 'TAKA' ELSE 'Euro' END) AS currency_name,
@@ -81,11 +88,16 @@ export async function loadAgentPaymentLedger(
               COALESCE(
                 CASE WHEN sa.id IS NOT NULL THEN CONCAT_WS(' ', NULLIF(btrim(sa.code), ''), NULLIF(btrim(sa.name), '')) ELSE '' END,
                 ''
-              ) AS sub_agent_label
+              ) AS sub_agent_label,
+              COALESCE(
+                CASE WHEN ag.id IS NOT NULL THEN CONCAT_WS(' ', NULLIF(btrim(ag.code), ''), NULLIF(btrim(ag.name), '')) ELSE '' END,
+                ''
+              ) AS agent_label
        FROM payments p
        LEFT JOIN currencies c ON c.id = p.currency_id
        LEFT JOIN candidates cand ON cand.id = p.candidate_id
        LEFT JOIN sub_agents sa ON sa.id = p.sub_agent_id
+       LEFT JOIN agents ag ON ag.id = p.agent_id
        WHERE p.agent_id = $1
          AND p.id IN (SELECT id FROM payments WHERE ${paymentVisibility})
        ORDER BY p.payment_date ASC NULLS LAST, p.id ASC`,
@@ -115,8 +127,11 @@ export async function loadAgentPaymentLedger(
     }))
     .reverse();
 
+  const latestBalance =
+    chronological.length > 0 ? (runningBalances.at(-1) ?? "0") : String(balanceRes.rows[0]?.balance ?? "0");
+
   return {
-    currentBalance: formatLedgerMoney("€", balanceRes.rows[0]?.balance ?? "0"),
+    currentBalance: formatLedgerMoney("€", latestBalance),
     entries,
   };
 }

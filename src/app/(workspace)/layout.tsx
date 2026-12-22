@@ -22,6 +22,7 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
       userEmail={sessionEmail(user)}
       userAvatar={sessionAvatar(user)}
       unread={header.unread}
+      notifications={header.notifications}
     >
       {children}
     </AppShell>

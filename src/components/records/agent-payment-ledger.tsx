@@ -123,7 +123,28 @@ export function AgentPaymentLedger({
                     <div className="flex items-center gap-2">
                       <StatusPill value={entry.statusLabel} />
                       {canEditPayment && entry.statusLabel === "Pending" ? (
-                        <PaymentApprovalButton id={entry.id} status={entry.statusLabel} canEdit={canEditPayment} />
+                        <PaymentApprovalButton
+                          id={entry.id}
+                          status={entry.statusLabel}
+                          canEdit={canEditPayment}
+                          currencyId={entry.currency_id}
+                          currencyLabel={entry.currency_name}
+                          amountLabel={entry.amount}
+                          initialExchangeRate={entry.exchange_rate}
+                          invoiceNo={entry.invoice_no}
+                          partyLabel={entry.sub_agent_label || entry.agent_label || entry.account_name || "Agent"}
+                          paymentMethod={entry.payment_method}
+                          chequeFilePath={entry.cheque_file_path}
+                          paymentDate={entry.payment_date}
+                          paymentTime={entry.payment_time}
+                          accNo={entry.acc_no}
+                          accountName={entry.account_name}
+                          bankName={entry.bank_name}
+                          trxNo={entry.trx_no}
+                          paymentReceiver={entry.payment_receiver}
+                          paymentReceivedLocation={entry.payment_received_location}
+                          description={entry.description}
+                        />
                       ) : null}
                     </div>
                   </td>

@@ -1,15 +1,10 @@
 "use client";
 
-import { ArrowLeft, Briefcase, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowLeft, Briefcase, UserRound } from "lucide-react";
 import Link from "next/link";
 import { startTransition, useActionState, useState } from "react";
 import { registerAction, type RegisterActionState } from "@/app/register/actions";
-import { AGENT_REQUIRED_MESSAGE, CV_ACCEPT_ATTR, validateCvFileMeta } from "@/lib/registration";
-
-export type ActiveAgentOption = {
-  id: string;
-  label: string;
-};
+import { CV_ACCEPT_ATTR, validateCvFileMeta } from "@/lib/registration";
 
 export type SelectedJobOption = {
   id: number;
@@ -23,11 +18,9 @@ const INPUT_CLASS =
 const LABEL_CLASS = "block text-[13px] font-medium text-slate-700";
 
 export function RegisterForm({
-  agents,
   selectedJob = null,
   expiredJob = null,
 }: {
-  agents: ActiveAgentOption[];
   selectedJob?: SelectedJobOption | null;
   expiredJob?: SelectedJobOption | null;
 }) {
@@ -82,13 +75,6 @@ export function RegisterForm({
           onSubmit={(event) => {
             event.preventDefault();
             const formData = new FormData(event.currentTarget);
-            const agentId = String(formData.get("agent_id") ?? "").trim();
-            if (!/^[1-9]\d*$/.test(agentId)) {
-              setClientError(AGENT_REQUIRED_MESSAGE);
-              const selectEl = event.currentTarget.elements.namedItem("agent_id");
-              if (selectEl instanceof HTMLElement) selectEl.focus();
-              return;
-            }
             const cvEntry = formData.get("cv_file");
             if (cvEntry instanceof File && cvEntry.size > 0) {
               const cvCheck = validateCvFileMeta(cvEntry);
@@ -334,37 +320,18 @@ export function RegisterForm({
             </div>
           </section>
 
-          {/* Section 3: Agent Assignment & Portal Password */}
+          {/* Section 3: Portal Password */}
           <section className="border-t border-slate-100 px-6 py-6 sm:px-8 sm:py-7">
             <div className="mb-5">
               <h2 className="text-[15px] font-semibold text-slate-900">
-                3. Agent Assignment &amp; Portal Password
+                3. Portal Password
               </h2>
               <p className="mt-0.5 text-[13px] text-slate-500">
-                Assign your registered agent and set a secure password for your account.
+                Set a secure password for your account.
               </p>
             </div>
 
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-              <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-4 md:col-span-2">
-                <label htmlFor="reg-agent" className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800">
-                  <ShieldCheck className="h-4 w-4 text-slate-600" aria-hidden="true" />
-                  <span>
-                    Agent Name <span className="font-bold text-red-600">*</span>
-                  </span>
-                </label>
-                <select id="reg-agent" name="agent_id" required defaultValue="" className={INPUT_CLASS}>
-                  <option value="">Select an Agent</option>
-                  {agents.map((agent) => (
-                    <option key={agent.id} value={agent.id}>
-                      {agent.label}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[12px] text-slate-500">
-                  Select the registered agent handling your application (required).
-                </p>
-              </div>
 
               <div className="space-y-1.5">
                 <label htmlFor="reg-password" className={LABEL_CLASS}>

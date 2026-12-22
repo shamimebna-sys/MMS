@@ -2,8 +2,11 @@ import { FileValue } from "@/components/media/file-value";
 import { BreadForm } from "@/components/records/bread-form";
 import { CandidateFile } from "@/components/records/candidate-file";
 import { CandidateHistoryPanel } from "@/components/records/candidate-history-panel";
+import { CandidateRegistrationReview } from "@/components/records/candidate-registration-review";
 import { canMutateTable } from "@/lib/auth/permissions";
+import { canReviewCandidateRegistrations } from "@/lib/candidate-registration-review";
 import { loadBreadForm } from "@/server/bread-form";
+import { listReviewAgents, loadPendingRegistration } from "@/server/candidate-registration-review";
 import { loadCandidateFile, presentCandidateFields } from "@/server/candidate-file";
 import { loadCandidateHistories } from "@/server/candidate-history";
 import { requireUser } from "@/server/current-user";
@@ -18,8 +21,11 @@ export async function CandidateInside({ id, stamp, error }: { id: number; stamp:
   ]);
   const fields = presentCandidateFields(form?.fields ?? [], stamp);
   const canEdit = canMutateTable(user, "candidates", "edit");
+  const pending = canReviewCandidateRegistrations(user) ? await loadPendingRegistration(id) : null;
+  const reviewAgents = pending ? await listReviewAgents() : [];
   return (
     <div className="record-canvas">
+      {pending ? <CandidateRegistrationReview pending={pending} agents={reviewAgents} error={error} /> : null}
       <CandidateFile file={file} step={stamp ? 2 : 1}>
         {canEdit && fields.length > 0 ? (
         <BreadForm
@@ -32,6 +38,7 @@ export async function CandidateInside({ id, stamp, error }: { id: number; stamp:
           stamp={stamp}
           embedded
           error={error}
+          replacementHistory={histories?.replacements}
         />
       ) : (
         <section className="record-card">

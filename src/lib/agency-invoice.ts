@@ -14,7 +14,7 @@ export const AGENCY_INVOICE_STANDARD_LINES: readonly AgencyInvoiceStandardItem[]
   { description: "Medical Exams", vatRate: 0 },
   { description: "Doctor Stamps", vatRate: 0 },
   { description: "Hospital Health Certificate", vatRate: 0 },
-  { description: "Transfer (Airport)", vatRate: 0 },
+  { description: "Transfer", vatRate: 0 },
   { description: "New License Application Fee", vatRate: 0 },
   { description: "Medical Insurance & Employer's Liability Insurance", vatRate: 0 },
   { description: "ARC Immigration Registration", vatRate: 0 },
@@ -34,8 +34,7 @@ export const AGENCY_INVOICE_SERVICE_OPTIONS = [
 
 export const AGENCY_INVOICE_STATUS_OPTIONS = [
   { value: "A", label: "Active" },
-  { value: "I", label: "Inactive" },
-  { value: "P", label: "Pending" },
+  { value: "I", label: "Cancel" },
 ] as const;
 
 export function isAgencyUser(user: Pick<AccessUser, "roleName" | "agencierId">): boolean {

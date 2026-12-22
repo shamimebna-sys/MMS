@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  AGENT_REQUIRED_MESSAGE,
   CV_MAX_BYTES,
   CV_SIZE_ERROR,
   CV_TYPE_ERROR,
@@ -16,7 +15,7 @@ function makeForm(entries: Record<string, string>): FormData {
 }
 
 describe("candidate-only public registration validation", () => {
-  it("validates Candidate registration with basic information fields and required agent_id", () => {
+  it("validates Candidate registration with basic information fields and no agent selection", () => {
     const valid = parseCandidateRegistrationFormData(
       makeForm({
         name: "Rahim Uddin",
@@ -47,28 +46,25 @@ describe("candidate-only public registration validation", () => {
         email: "rahim@example.com",
         presentAddress: "Uttara, Dhaka",
         permanentAddress: "Cumilla",
-        agentId: 14,
         password: "Password@123",
         passwordConfirmation: "Password@123",
       },
     });
   });
 
-  it("blocks registration when Agent Name (agent_id) is missing or invalid", () => {
-    for (const badAgent of ["", "0", "-3", "abc"]) {
-      const res = parseCandidateRegistrationFormData(
-        makeForm({
-          name: "Rahim Uddin",
-          passport_no: "A12345678",
-          mobile: "+8801711000000",
-          email: "rahim@example.com",
-          agent_id: badAgent,
-          password: "Password@123",
-          password_confirmation: "Password@123",
-        }),
-      );
-      expect(res).toEqual({ ok: false, error: AGENT_REQUIRED_MESSAGE });
-    }
+  it("does not require or expose an agent for self-registration", () => {
+    const res = parseCandidateRegistrationFormData(
+      makeForm({
+        name: "Rahim Uddin",
+        passport_no: "A12345678",
+        mobile: "+8801711000000",
+        email: "rahim@example.com",
+        password: "Password@123",
+        password_confirmation: "Password@123",
+      }),
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) expect("agentId" in res.data).toBe(false);
   });
 
   it("requires passport number and matching passwords", () => {

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, X } from "lucide-react";
 import { BreadFormShell, type FormActionState } from "@/components/records/bread-form-shell";
 import { DefaultDateTimeInput } from "@/components/records/default-date-time-input";
 import { FormModal } from "@/components/records/form-modal";
@@ -35,7 +35,41 @@ export function AgencyInvoiceForm({
 
   const [selectedCandidates, setSelectedCandidates] = useState<string[]>(values.candidateIds);
   const [candidateSearch, setCandidateSearch] = useState("");
+  const [selectedCountries, setSelectedCountries] = useState<string[]>(
+    values.countryIds.length > 0 ? values.countryIds : values.countryId ? [values.countryId] : [],
+  );
+  const [countryDropdownOpen, setCountryDropdownOpen] = useState(false);
+  const [countrySearch, setCountrySearch] = useState("");
+  const countryBoxRef = useRef<HTMLDivElement>(null);
   const [lines, setLines] = useState<AgencyInvoiceLineDraft[]>(values.lines);
+
+  useEffect(() => {
+    if (!countryDropdownOpen) return;
+    function onPointerDown(event: MouseEvent) {
+      if (countryBoxRef.current && !countryBoxRef.current.contains(event.target as Node)) {
+        setCountryDropdownOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [countryDropdownOpen]);
+
+  const selectedCountrySet = new Set(selectedCountries);
+  const countryById = new Map(countries.map((c) => [c.id, c]));
+  const countryNeedle = countrySearch.trim().toLowerCase();
+  const filteredCountries = countryNeedle
+    ? countries.filter((c) => c.label.toLowerCase().includes(countryNeedle))
+    : countries;
+
+  function toggleCountry(countryId: string) {
+    setSelectedCountries((prev) =>
+      prev.includes(countryId) ? prev.filter((id) => id !== countryId) : [...prev, countryId],
+    );
+  }
+
+  function removeCountry(countryId: string) {
+    setSelectedCountries((prev) => prev.filter((id) => id !== countryId));
+  }
 
   const selectedSet = new Set(selectedCandidates);
   const candidateById = new Map(candidates.map((c) => [c.id, c]));
@@ -76,269 +110,398 @@ export function AgencyInvoiceForm({
       {selectedCandidates.map((cid) => (
         <input key={`cand-${cid}`} type="hidden" name="candidate_ids" value={cid} />
       ))}
+      {selectedCountries.map((cid) => (
+        <input key={`country-${cid}`} type="hidden" name="country_ids" value={cid} />
+      ))}
     </>
   );
 
+  const activeLineCount = computedLines.filter(
+    ({ line, calc }) => Number(line.quantity) > 0 || Number(line.unitPrice) > 0 || calc.lineTotal > 0,
+  ).length;
+
+  const inputCls =
+    "h-10 w-full rounded-lg border border-slate-200 bg-slate-50/40 px-3 text-[13px] text-slate-900 tabular-nums transition placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10";
+  const labelCls = "mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-slate-500";
+
   const body = (
-    <div className="space-y-6">
-      <section className="record-section">
-        <h2 className="record-section-title">Invoice</h2>
-        <p className="record-section-copy">Enter invoice header details and select agency candidates.</p>
-
-        {/* Row 1: Invoice No *, Issue Date *, Company */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="record-field">
-            <label htmlFor="ai-invoice-no" className="record-label">
-              Invoice No <span className="record-required text-red-600 font-bold ml-0.5">*</span>
-            </label>
-            <input
-              id="ai-invoice-no"
-              name="invoice_no"
-              type="text"
-              required
-              defaultValue={values.invoiceNo}
-              className="control"
-            />
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_290px]">
+      {/* Main Left Column: Header Details + Line-Item Ledger */}
+      <div className="min-w-0 space-y-6">
+        <section className="rounded-xl border border-slate-200/80 bg-white p-5">
+          <div className="mb-4 flex items-baseline justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h2 className="text-[13px] font-semibold tracking-tight text-slate-900">Invoice</h2>
+              <p className="mt-0.5 text-[12px] text-slate-500">Header details and agency candidate assignment.</p>
+            </div>
           </div>
 
-          <div className="record-field">
-            <label htmlFor="ai-issue-date" className="record-label">
-              Issue Date <span className="record-required text-red-600 font-bold ml-0.5">*</span>
-            </label>
-            <DefaultDateTimeInput
-              id="ai-issue-date"
-              name="issue_date"
-              type="date"
-              required
-              defaultValue={values.issueDate}
-              autoFill={!isEdit && !values.issueDate}
-              className="control"
-            />
-          </div>
-
-          <div className="record-field">
-            <label htmlFor="ai-company" className="record-label">
-              Company
-            </label>
-            <select id="ai-company" name="companier_id" defaultValue={values.companierId} className="control">
-              <option value="">— Select Company —</option>
-              {companies.map((company) => (
-                <option key={company.id} value={company.id}>
-                  {company.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Row 2: Owner Name, Service, Status */}
-        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="record-field">
-            <label htmlFor="ai-owner-name" className="record-label">
-              Owner Name
-            </label>
-            <input
-              id="ai-owner-name"
-              name="owner_name"
-              type="text"
-              defaultValue={values.ownerName}
-              placeholder="Owner name"
-              className="control"
-            />
-          </div>
-
-          <div className="record-field">
-            <label htmlFor="ai-service" className="record-label">
-              Service
-            </label>
-            <select id="ai-service" name="service" defaultValue={values.service || "New"} className="control">
-              {AGENCY_INVOICE_SERVICE_OPTIONS.map((service) => (
-                <option key={service} value={service}>
-                  {service}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="record-field">
-            <label htmlFor="ai-status" className="record-label">
-              Status
-            </label>
-            <select id="ai-status" name="status" defaultValue={values.status || "A"} className="control">
-              {AGENCY_INVOICE_STATUS_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Row 3: Country */}
-        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="record-field">
-            <label htmlFor="ai-country" className="record-label">
-              Country
-            </label>
-            <select id="ai-country" name="country_id" defaultValue={values.countryId} className="control">
-              <option value="">— Select Country —</option>
-              {countries.map((country) => (
-                <option key={country.id} value={country.id}>
-                  {country.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Row 4: Candidates (full width) */}
-        <div className="mt-4">
-          <label htmlFor="ai-candidates-select" className="record-label">
-            Candidates
-          </label>
-          <div className="space-y-2">
-            {selectedCandidates.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {selectedCandidates.map((cid) => (
-                  <span
-                    key={cid}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--rc-line)] bg-[var(--rc-soft)] px-2.5 py-1 text-[12px] font-medium text-[var(--rc-heading)]"
-                  >
-                    <span>{candidateById.get(cid)?.label ?? `Candidate #${cid}`}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeCandidate(cid)}
-                      aria-label={`Remove candidate ${cid}`}
-                      className="rounded p-0.5 text-[var(--rc-muted)] hover:bg-black/5 hover:text-foreground"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            ) : null}
-
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          {/* Row 1: Invoice No *, Issue Date *, Company */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div>
+              <label htmlFor="ai-invoice-no" className={labelCls}>
+                Invoice No <span className="text-red-600">*</span>
+              </label>
               <input
+                id="ai-invoice-no"
+                name="invoice_no"
                 type="text"
-                value={candidateSearch}
-                onChange={(e) => setCandidateSearch(e.target.value)}
-                placeholder="Filter agency candidates..."
-                className="control"
+                required
+                defaultValue={values.invoiceNo}
+                className={inputCls}
               />
-              <select
-                id="ai-candidates-select"
-                value=""
-                onChange={(e) => addCandidate(e.target.value)}
-                className="control"
-              >
-                <option value="">
-                  {availableCandidates.length === 0
-                    ? candidates.length === 0
-                      ? "No candidates found for this agency"
-                      : "All matching candidates selected"
-                    : `Select candidate to add (${availableCandidates.length} available)`}
-                </option>
-                {availableCandidates.map((cand) => (
-                  <option key={cand.id} value={cand.id}>
-                    {cand.label}
+            </div>
+
+            <div>
+              <label htmlFor="ai-issue-date" className={labelCls}>
+                Issue Date <span className="text-red-600">*</span>
+              </label>
+              <DefaultDateTimeInput
+                id="ai-issue-date"
+                name="issue_date"
+                type="date"
+                required
+                defaultValue={values.issueDate}
+                autoFill={!isEdit && !values.issueDate}
+                className={inputCls}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="ai-company" className={labelCls}>
+                Company
+              </label>
+              <select id="ai-company" name="companier_id" defaultValue={values.companierId} className={inputCls}>
+                <option value="">— Select Company —</option>
+                {companies.map((company) => (
+                  <option key={company.id} value={company.id}>
+                    {company.label}
                   </option>
                 ))}
               </select>
             </div>
           </div>
-        </div>
-      </section>
 
-      {/* Invoice Details 16-Row Line-Item Table */}
-      <section className="record-section">
-        <h2 className="record-section-title">Invoice Details</h2>
-        <p className="record-section-copy">
-          Enter quantities and unit prices. Sub Total, VAT Amount, and Grand Total update automatically.
-        </p>
+          {/* Row 2: Owner Name, Service, Status */}
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div>
+              <label htmlFor="ai-owner-name" className={labelCls}>
+                Owner Name
+              </label>
+              <input
+                id="ai-owner-name"
+                name="owner_name"
+                type="text"
+                defaultValue={values.ownerName}
+                placeholder="Owner name"
+                className={inputCls}
+              />
+            </div>
 
-        <div className="overflow-x-auto rounded-lg border border-[var(--rc-line)] bg-[var(--rc-card)]">
-          <table className="w-full min-w-[760px] border-collapse text-left text-[13px]">
-            <thead>
-              <tr className="border-b border-[var(--rc-line)] bg-[var(--rc-soft)] text-[11px] font-semibold uppercase tracking-wide text-[var(--rc-muted)]">
-                <th className="px-3 py-2.5">Description</th>
-                <th className="w-[95px] px-2 py-2.5 text-right">Quantity</th>
-                <th className="w-[120px] px-2 py-2.5 text-right">Unit Price</th>
-                <th className="w-[115px] px-2 py-2.5 text-right">Sub Total</th>
-                <th className="w-[95px] px-2 py-2.5 text-right">VAT Rate(%)</th>
-                <th className="w-[115px] px-2 py-2.5 text-right">VAT Amount</th>
-                <th className="w-[120px] px-3 py-2.5 text-right">Sub Total</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--rc-line)]">
-              {computedLines.map(({ line, calc }, index) => (
-                <tr key={line.description} className="hover:bg-[var(--rc-soft)]/50">
-                  <td className="px-3 py-2 font-medium text-[var(--rc-heading)]">
-                    <input type="hidden" name="line_description" value={line.description} />
-                    <input type="hidden" name="line_vat_rate" value={String(line.vatRate)} />
-                    <span>{line.description}</span>
-                  </td>
-                  <td className="px-2 py-1.5">
+            <div>
+              <label htmlFor="ai-service" className={labelCls}>
+                Service
+              </label>
+              <select id="ai-service" name="service" defaultValue={values.service || "New"} className={inputCls}>
+                {AGENCY_INVOICE_SERVICE_OPTIONS.map((service) => (
+                  <option key={service} value={service}>
+                    {service}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="ai-status" className={labelCls}>
+                Status
+              </label>
+              <select id="ai-status" name="status" defaultValue={values.status || "A"} className={inputCls}>
+                {AGENCY_INVOICE_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Row 3: Country + Candidates */}
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div ref={countryBoxRef} className="relative">
+              <label htmlFor="ai-country" className={labelCls}>
+                Country
+              </label>
+              <button
+                id="ai-country"
+                type="button"
+                aria-expanded={countryDropdownOpen}
+                onClick={() => setCountryDropdownOpen((prev) => !prev)}
+                className={`${inputCls} flex items-center justify-between gap-2 text-left`}
+              >
+                <span className="truncate">
+                  {selectedCountries.length === 0
+                    ? "— Select Countries —"
+                    : selectedCountries.length === 1
+                      ? countryById.get(selectedCountries[0]!)?.label ?? "1 country selected"
+                      : `${selectedCountries.length} countries selected`}
+                </span>
+                <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+              </button>
+
+              {countryDropdownOpen ? (
+                <div className="absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+                  <div className="flex items-center gap-2 border-b border-slate-100 p-2">
                     <input
-                      type="number"
-                      name="line_quantity"
-                      min="0"
-                      step="1"
-                      value={line.quantity}
-                      onChange={(e) => updateLine(index, { quantity: e.target.value })}
-                      placeholder="0"
-                      aria-label={`${line.description} quantity`}
-                      className="control h-8 px-2 text-right font-mono text-[12.5px]"
+                      type="text"
+                      value={countrySearch}
+                      onChange={(e) => setCountrySearch(e.target.value)}
+                      placeholder="Filter countries..."
+                      className="h-8 w-full rounded-md border border-slate-200 bg-slate-50/50 px-2.5 text-[12.5px] text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:outline-none"
                     />
-                  </td>
-                  <td className="px-2 py-1.5">
-                    <input
-                      type="number"
-                      name="line_unit_price"
-                      min="0"
-                      step="0.01"
-                      value={line.unitPrice}
-                      onChange={(e) => updateLine(index, { unitPrice: e.target.value })}
-                      placeholder="0.00"
-                      aria-label={`${line.description} unit price`}
-                      className="control h-8 px-2 text-right font-mono text-[12.5px]"
-                    />
-                  </td>
-                  <td className="whitespace-nowrap px-2 py-2 text-right font-mono text-[12.5px]">
-                    {formatMoney(calc.subTotal)}
-                  </td>
-                  <td className="whitespace-nowrap px-2 py-2 text-right font-mono text-[12.5px] text-[var(--rc-muted)]">
-                    {line.vatRate}
-                  </td>
-                  <td className="whitespace-nowrap px-2 py-2 text-right font-mono text-[12.5px]">
-                    {formatMoney(calc.vatAmount)}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right font-mono text-[12.5px] font-semibold">
-                    {formatMoney(calc.lineTotal)}
-                  </td>
-                </tr>
+                    {selectedCountries.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCountries([])}
+                        className="shrink-0 rounded-md px-2 py-1 text-[11.5px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                      >
+                        Clear
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="max-h-52 overflow-y-auto p-1.5">
+                    {filteredCountries.length === 0 ? (
+                      <p className="px-2.5 py-2 text-[12px] text-slate-400">No countries match filter.</p>
+                    ) : (
+                      filteredCountries.map((country) => {
+                        const checked = selectedCountrySet.has(country.id);
+                        return (
+                          <label
+                            key={country.id}
+                            className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] text-slate-700 transition hover:bg-slate-50"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleCountry(country.id)}
+                              className="h-3.5 w-3.5 rounded border-slate-300 text-red-600 focus:ring-red-500/20"
+                            />
+                            <span className="truncate">{country.label}</span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="md:col-span-2">
+              <label htmlFor="ai-candidates-select" className={labelCls}>
+                Candidates
+              </label>
+              <div className="flex flex-col divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-slate-50/40 transition focus-within:border-slate-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-slate-900/10 sm:flex-row sm:divide-x sm:divide-y-0">
+                <input
+                  type="text"
+                  value={candidateSearch}
+                  onChange={(e) => setCandidateSearch(e.target.value)}
+                  placeholder="Filter candidates..."
+                  className="h-10 w-full bg-transparent px-3 text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none sm:w-[42%]"
+                />
+                <select
+                  id="ai-candidates-select"
+                  value=""
+                  onChange={(e) => addCandidate(e.target.value)}
+                  className="h-10 w-full bg-transparent px-3 text-[13px] text-slate-900 focus:outline-none sm:w-[58%]"
+                >
+                  <option value="">
+                    {availableCandidates.length === 0
+                      ? candidates.length === 0
+                        ? "No candidates found for this agency"
+                        : needle
+                          ? "No candidates match filter"
+                          : "All candidates selected"
+                      : `Select candidate to add (${availableCandidates.length})`}
+                  </option>
+                  {availableCandidates.map((cand) => (
+                    <option key={cand.id} value={cand.id}>
+                      {cand.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {selectedCountries.length > 0 || selectedCandidates.length > 0 ? (
+            <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-100 pt-3">
+              {selectedCountries.map((cid) => (
+                <span
+                  key={`chip-country-${cid}`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[12px] font-medium text-slate-700"
+                >
+                  <span>{countryById.get(cid)?.label ?? `Country #${cid}`}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeCountry(cid)}
+                    aria-label={`Remove country ${cid}`}
+                    className="rounded-full p-0.5 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
               ))}
-            </tbody>
-            <tfoot>
-              <tr className="border-t-2 border-[var(--rc-line)] bg-[var(--rc-soft)] font-semibold text-[var(--rc-heading)]">
-                <td colSpan={3} className="px-3 py-2.5 text-right text-[13px]">
-                  Total:
-                </td>
-                <td className="whitespace-nowrap px-2 py-2.5 text-right font-mono text-[13px]">
-                  {formatMoney(totals.subTotal)}
-                </td>
-                <td className="px-2 py-2.5" />
-                <td className="whitespace-nowrap px-2 py-2.5 text-right font-mono text-[13px]">
-                  {formatMoney(totals.vatAmount)}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono text-[13.5px] font-bold">
-                  {formatMoney(totals.grandTotal)}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
+              {selectedCandidates.map((cid) => (
+                <span
+                  key={cid}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[12px] font-medium text-slate-700"
+                >
+                  <span>{candidateById.get(cid)?.label ?? `Candidate #${cid}`}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeCandidate(cid)}
+                    aria-label={`Remove candidate ${cid}`}
+                    className="rounded-full p-0.5 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </section>
+
+        {/* Invoice Details Line-Item Ledger */}
+        <section className="overflow-hidden rounded-xl border border-slate-200/80 bg-white">
+          <div className="flex items-baseline justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
+            <div>
+              <h2 className="text-[13px] font-semibold tracking-tight text-slate-900">Invoice Details</h2>
+              <p className="mt-0.5 text-[12px] text-slate-500">
+                Editable quantity &amp; unit price with live VAT calculation.
+              </p>
+            </div>
+          </div>
+
+          <div className="min-w-0 overflow-x-auto">
+            <table className="w-full min-w-[780px] border-collapse text-left text-[13px]">
+              <thead className="sticky top-0 z-10 bg-slate-50">
+                <tr className="border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="min-w-[240px] whitespace-nowrap px-4 py-2.5 text-left">Description</th>
+                  <th className="w-24 whitespace-nowrap px-2.5 py-2.5 text-right">Qty</th>
+                  <th className="w-28 whitespace-nowrap px-2.5 py-2.5 text-right">Price</th>
+                  <th className="w-28 whitespace-nowrap px-3 py-2.5 text-right">Subtotal</th>
+                  <th className="w-20 whitespace-nowrap px-2.5 py-2.5 text-right">VAT %</th>
+                  <th className="w-28 whitespace-nowrap px-3 py-2.5 text-right">VAT</th>
+                  <th className="w-28 whitespace-nowrap px-4 py-2.5 text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {computedLines.map(({ line, calc }, index) => (
+                  <tr key={line.description} className="transition-colors hover:bg-slate-50/80">
+                    <td className="px-4 py-2 font-medium text-slate-800">
+                      <input type="hidden" name="line_description" value={line.description} />
+                      <input type="hidden" name="line_vat_rate" value={String(line.vatRate)} />
+                      <span>{line.description}</span>
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <input
+                        type="number"
+                        name="line_quantity"
+                        min="0"
+                        step="1"
+                        value={line.quantity}
+                        onChange={(e) => updateLine(index, { quantity: e.target.value })}
+                        placeholder="0"
+                        aria-label={`${line.description} quantity`}
+                        className="h-9 w-full rounded-md border border-slate-200 bg-slate-50/50 px-2 text-right text-[12.5px] text-slate-900 tabular-nums transition focus:border-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                      />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <input
+                        type="number"
+                        name="line_unit_price"
+                        min="0"
+                        step="0.01"
+                        value={line.unitPrice}
+                        onChange={(e) => updateLine(index, { unitPrice: e.target.value })}
+                        placeholder="0.00"
+                        aria-label={`${line.description} unit price`}
+                        className="h-9 w-full rounded-md border border-slate-200 bg-slate-50/50 px-2 text-right text-[12.5px] text-slate-900 tabular-nums transition focus:border-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                      />
+                    </td>
+                    <td className="whitespace-nowrap px-2.5 py-2 text-right text-[12.5px] text-slate-600 tabular-nums">
+                      {formatMoney(calc.subTotal)}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-2 text-right text-[12px] text-slate-500 tabular-nums">
+                      {line.vatRate}%
+                    </td>
+                    <td className="whitespace-nowrap px-2.5 py-2 text-right text-[12.5px] text-slate-600 tabular-nums">
+                      {formatMoney(calc.vatAmount)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2 text-right text-[12.5px] font-semibold text-slate-900 tabular-nums">
+                      {formatMoney(calc.lineTotal)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      {/* Right Summary Rail */}
+      <aside className="lg:sticky lg:top-0 lg:self-start">
+        <div className="rounded-xl border border-slate-200/80 bg-white p-5">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Invoice Summary</h3>
+
+          <dl className="mt-4 space-y-2.5 text-[13px]">
+            <div className="flex items-center justify-between text-slate-600">
+              <dt>Candidates</dt>
+              <dd className="font-medium text-slate-900 tabular-nums">{selectedCandidates.length}</dd>
+            </div>
+            <div className="flex items-center justify-between text-slate-600">
+              <dt>Active Items</dt>
+              <dd className="font-medium text-slate-900 tabular-nums">{activeLineCount}</dd>
+            </div>
+            <div className="border-t border-slate-100 pt-2.5 flex items-center justify-between text-slate-600">
+              <dt>Subtotal</dt>
+              <dd className="font-medium text-slate-900 tabular-nums">{formatMoney(totals.subTotal)}</dd>
+            </div>
+            <div className="flex items-center justify-between text-slate-600">
+              <dt>VAT Total</dt>
+              <dd className="font-medium text-slate-900 tabular-nums">{formatMoney(totals.vatAmount)}</dd>
+            </div>
+            <div className="border-t border-slate-200 pt-3 flex items-baseline justify-between">
+              <dt className="text-[12px] font-semibold uppercase tracking-wider text-slate-700">Grand Total</dt>
+              <dd className="text-xl font-bold tracking-tight text-slate-900 tabular-nums">
+                {formatMoney(totals.grandTotal)}
+              </dd>
+            </div>
+          </dl>
+
+          {selectedCandidates.length > 0 || candidateSearch ? (
+            <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+              {selectedCandidates.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCandidates([])}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[12px] font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                >
+                  Clear candidates
+                </button>
+              ) : null}
+              {candidateSearch ? (
+                <button
+                  type="button"
+                  onClick={() => setCandidateSearch("")}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[12px] font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                >
+                  Reset filter
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
-      </section>
+      </aside>
     </div>
   );
 
@@ -346,10 +509,10 @@ export function AgencyInvoiceForm({
     <BreadFormShell
       action={action}
       initialError={error}
-      className={modal ? "form-modal-form" : "record-card create-form"}
-      bodyClassName={modal ? "form-modal-body" : "record-card-body"}
+      className={modal ? "form-modal-form min-w-0" : "record-card create-form"}
+      bodyClassName={modal ? "form-modal-body min-w-0 bg-slate-50/50 p-5 sm:p-6" : "record-card-body"}
       alertClassName={modal ? "record-alert form-modal-alert" : "record-alert mb-4"}
-      footerClassName={modal ? "form-modal-footer" : "record-footer"}
+      footerClassName={modal ? "form-modal-footer border-t border-slate-200/80 bg-white" : "record-footer"}
       backHref={backHref}
       premium
       hiddenInputs={hiddenInputs}
@@ -365,7 +528,7 @@ export function AgencyInvoiceForm({
       title={isEdit ? "Edit Invoice" : "Add Invoice"}
       description={isEdit ? "Update invoice details and line items." : "Create a new agency invoice with VAT line-item calculations."}
       closeHref={backHref}
-      panelClassName="create-form max-w-5xl"
+      panelClassName="!w-[98vw] !max-w-[1680px] !h-[92vh] !max-h-[92vh] rounded-2xl border border-slate-200/80 bg-white shadow-2xl"
     >
       {shell}
     </FormModal>

@@ -5,7 +5,7 @@ import { isImagePath } from "@/lib/media";
 import { FileValue } from "@/components/media/file-value";
 import { ListingPager, ListingShell, savedNotice, StatusPill } from "@/components/records/listing-frame";
 import { addLabel, isStatusColumn, listingCountLabel, listingDescription } from "@/components/records/listing";
-import { PaymentApprovalButton } from "@/components/records/payment-approval-button";
+import { PaymentApprovalButton, type PaymentApprovalDetails } from "@/components/records/payment-approval-button";
 import { RowActions, type ExtraAction } from "@/components/records/row-actions";
 import { isStoredFileImageRef } from "@/components/records/user-listing-avatar";
 import { UserListingAvatar } from "@/components/records/user-listing-avatar-view";
@@ -52,6 +52,7 @@ export function BreadTable({
   extraFor,
   embedded = false,
   saved,
+  paymentDetailsById,
 }: {
   bread: BreadList;
   q: string;
@@ -66,6 +67,7 @@ export function BreadTable({
   extraFor?: (id: number) => ExtraAction[];
   embedded?: boolean;
   saved?: string;
+  paymentDetailsById?: Record<number, PaymentApprovalDetails>;
 }) {
   const from = bread.total === 0 ? 0 : (bread.page - 1) * bread.pageSize + 1;
   const to = Math.min(bread.page * bread.pageSize, bread.total);
@@ -74,9 +76,48 @@ export function BreadTable({
   const notice = savedNotice(bread.title, saved);
   const isPayments = bread.table === "payments" || bread.slug === "payments";
   const isTeachers = bread.table === "teachers" || bread.slug === "teachers";
+  const isNotifications = bread.table === "notifications" || bread.slug === "notifications";
   const isTicketInvoices = bread.table === "ticket_invoices" || bread.slug === "ticket-invoices";
   const ticketInvoiceNowrap = new Set(["invoice no", "invoice date", "ticket no", "flight date", "flight time", "total", "status"]);
   const statusColumn = isPayments ? bread.columns.find((column) => isStatusColumn(column.label)) : undefined;
+  const currencyColumn = isPayments ? bread.columns.find((column) => column.label.trim().toLowerCase() === "currency") : undefined;
+  const amountColumn = isPayments ? bread.columns.find((column) => column.label.trim().toLowerCase() === "amount") : undefined;
+  const invoiceColumn = isPayments
+    ? bread.columns.find((column) => {
+        const l = column.label.trim().toLowerCase();
+        return l === "invoice no" || l === "invoice no." || l === "invoice";
+      })
+    : undefined;
+  const partyColumn = isPayments
+    ? bread.columns.find((column) => {
+        const l = column.label.trim().toLowerCase();
+        return l === "agent" || l === "agency" || l === "sub agent";
+      })
+    : undefined;
+  const methodColumn = isPayments
+    ? bread.columns.find((column) => {
+        const l = column.label.trim().toLowerCase();
+        return l === "payment method" || l === "method";
+      })
+    : undefined;
+  const chequeColumn = isPayments
+    ? bread.columns.find((column) => {
+        const l = column.label.trim().toLowerCase();
+        return l === "cheque" || l === "cheque file" || l === "cheque file path";
+      })
+    : undefined;
+  const dateColumn = isPayments
+    ? bread.columns.find((column) => {
+        const l = column.label.trim().toLowerCase();
+        return l === "payment date" || l === "date";
+      })
+    : undefined;
+  const rateColumn = isPayments
+    ? bread.columns.find((column) => {
+        const l = column.label.trim().toLowerCase();
+        return l === "exchange rate" || l === "euro rate";
+      })
+    : undefined;
 
   return (
     <ListingShell
@@ -141,7 +182,16 @@ export function BreadTable({
         <thead>
           <tr>
             {bread.columns.map((column) => (
-              <th key={column.key}>{column.label}</th>
+              <th
+                key={column.key}
+                className={
+                  bread.table === "invoices" && column.label.trim().toLowerCase() === "amount"
+                    ? "text-right"
+                    : undefined
+                }
+              >
+                {column.label}
+              </th>
             ))}
             <th>Actions</th>
           </tr>
@@ -157,13 +207,27 @@ export function BreadTable({
               </td>
             </tr>
           ) : null}
-          {bread.rows.map((row) => (
-            <tr key={row.id}>
+          {bread.rows.map((row) => {
+            const isUnreadNotification =
+              isNotifications && !["1", "Y", "A"].includes((row.cells.is_seen ?? "").trim().toUpperCase());
+            return (
+            <tr key={row.id} className={isUnreadNotification ? "bg-amber-50/50 dark:bg-amber-950/20" : undefined}>
               {bread.columns.map((column, index) => {
                 const value = row.cells[column.key] || "";
-                const nowrap = isTicketInvoices && ticketInvoiceNowrap.has(column.label.trim().toLowerCase());
+                const isInvoiceAmount = bread.table === "invoices" && column.label.trim().toLowerCase() === "amount";
+                const nowrap =
+                  isInvoiceAmount || (isTicketInvoices && ticketInvoiceNowrap.has(column.label.trim().toLowerCase()));
                 return (
-                  <td key={column.key} className={nowrap ? "whitespace-nowrap" : undefined}>
+                  <td
+                    key={column.key}
+                    className={
+                      isInvoiceAmount
+                        ? "whitespace-nowrap text-right font-mono tabular-nums"
+                        : nowrap
+                          ? "whitespace-nowrap"
+                          : undefined
+                    }
+                  >
                     {bread.slug === "users" && isStoredFileImageRef(value) ? (
                       <UserListingAvatar src={value} />
                     ) : linkRows && canView && index === 0 && !isImagePath(value) ? (
@@ -177,6 +241,16 @@ export function BreadTable({
                       >
                         {value || "—"}
                       </Link>
+                    ) : isNotifications && column.key === "is_seen" ? (
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                          isUnreadNotification
+                            ? "border-[#C5A059] bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+                            : "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                        }`}
+                      >
+                        {isUnreadNotification ? "Unread" : "Seen"}
+                      </span>
                     ) : isStatusColumn(column.label) ? (
                       <StatusPill value={value} />
                     ) : (
@@ -193,6 +267,23 @@ export function BreadTable({
                         id={row.id}
                         status={statusColumn ? (row.cells[statusColumn.key] ?? "") : ""}
                         canEdit={canEdit}
+                        currencyId={paymentDetailsById?.[row.id]?.currencyId}
+                        currencyLabel={paymentDetailsById?.[row.id]?.currencyLabel || (currencyColumn ? (row.cells[currencyColumn.key] ?? "") : "")}
+                        amountLabel={paymentDetailsById?.[row.id]?.amountLabel || (amountColumn ? (row.cells[amountColumn.key] ?? "") : "")}
+                        initialExchangeRate={paymentDetailsById?.[row.id]?.initialExchangeRate || (rateColumn ? (row.cells[rateColumn.key] ?? "") : "")}
+                        invoiceNo={paymentDetailsById?.[row.id]?.invoiceNo || (invoiceColumn ? (row.cells[invoiceColumn.key] ?? "") : "")}
+                        partyLabel={paymentDetailsById?.[row.id]?.partyLabel || (partyColumn ? (row.cells[partyColumn.key] ?? "") : "")}
+                        paymentMethod={paymentDetailsById?.[row.id]?.paymentMethod || (methodColumn ? (row.cells[methodColumn.key] ?? "") : "")}
+                        chequeFilePath={paymentDetailsById?.[row.id]?.chequeFilePath || (chequeColumn ? (row.cells[chequeColumn.key] ?? "") : "")}
+                        paymentDate={paymentDetailsById?.[row.id]?.paymentDate || (dateColumn ? (row.cells[dateColumn.key] ?? "") : "")}
+                        paymentTime={paymentDetailsById?.[row.id]?.paymentTime}
+                        accNo={paymentDetailsById?.[row.id]?.accNo}
+                        accountName={paymentDetailsById?.[row.id]?.accountName}
+                        bankName={paymentDetailsById?.[row.id]?.bankName}
+                        trxNo={paymentDetailsById?.[row.id]?.trxNo}
+                        paymentReceiver={paymentDetailsById?.[row.id]?.paymentReceiver}
+                        paymentReceivedLocation={paymentDetailsById?.[row.id]?.paymentReceivedLocation}
+                        description={paymentDetailsById?.[row.id]?.description}
                       />
                     </div>
                   ) : (
@@ -209,7 +300,8 @@ export function BreadTable({
                 ) : null}
               </td>
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
     </ListingShell>

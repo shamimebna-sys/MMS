@@ -34,7 +34,14 @@ import { readPaymentFacts, syncPaymentChange, withPgTransaction } from "@/server
 import { readStoredFingerprint } from "@/server/payment-idempotency";
 import { newInvoiceNo } from "@/server/wallet";
 import { validateCurrencyExchangeRate } from "@/lib/currency-rate";
-import { COMPANY_CONTACT_TYPE, INDIVIDUAL_CONTACT_TYPES, normalizeCompanyContactType, validateCompanyContactType } from "@/lib/company-contact-type";
+import {
+  COMPANY_CONTACT_TYPE,
+  DUPLICATE_COMPANY_EMAIL_MESSAGE,
+  INDIVIDUAL_CONTACT_TYPES,
+  normalizeCompanyContactType,
+  normalizeCompanyEmail,
+  validateCompanyContactType,
+} from "@/lib/company-contact-type";
 import { applyPaymentBalance, type SqlClient } from "@/lib/payment-ledger";
 import { arcDataType, arcFieldRows, isArcSlug } from "@/lib/arc-records";
 import { immigrationRecipeDataType, immigrationRecipeFieldRows, isImmigrationRecipeSlug } from "@/lib/immigration-recipes";
@@ -425,6 +432,102 @@ function shiftPlaceholders(sql: string, offset: number): string {
   return sql.replace(/\$(\d+)/g, (_match, number: string) => `$${offset + Number(number)}`);
 }
 
+async function findAgencyAgentForViewer(viewer: AccessUser | undefined): Promise<{ id: number; label: string } | null> {
+  if (!viewer || (viewer.roleName !== "Agency" && viewer.roleName !== "Agencier")) return null;
+  if (viewer.agentId != null && viewer.agentId > 0) {
+    const res = await pool.query<{ id: number; code: string | null; name: string | null }>(
+      `SELECT id, code, name FROM agents WHERE id = $1 AND deleted_at IS NULL LIMIT 1`,
+      [viewer.agentId],
+    );
+    const row = res.rows[0];
+    if (row) {
+      const code = String(row.code ?? "").trim();
+      const name = String(row.name ?? "").trim() || viewer.name || `Agent #${row.id}`;
+      return { id: Number(row.id), label: code ? `(${code}) ${name}` : name };
+    }
+  }
+  if (viewer.agencierId == null || viewer.agencierId <= 0) return null;
+  const agRes = await pool.query<{ id: number; code: string | null; name: string | null; email: string | null }>(
+    `SELECT id, code, name, email FROM agenciers WHERE id = $1 AND deleted_at IS NULL LIMIT 1`,
+    [viewer.agencierId],
+  );
+  const ag = agRes.rows[0];
+  const agName = String(ag?.name ?? "").trim() || viewer.name || `Agency #${viewer.agencierId}`;
+  const agEmail = String(ag?.email ?? "").trim();
+  const agCode = String(ag?.code ?? "").trim();
+  const match = await pool.query<{ id: number; code: string | null; name: string | null }>(
+    `SELECT id, code, name
+     FROM agents
+     WHERE deleted_at IS NULL
+       AND (
+         ($1 <> '' AND LOWER(btrim(COALESCE(email, ''))) = LOWER($1))
+         OR ($2 <> '' AND LOWER(btrim(COALESCE(name, ''))) = LOWER($2))
+       )
+     ORDER BY id ASC
+     LIMIT 1`,
+    [agEmail, agName],
+  );
+  if (match.rows[0]) {
+    const row = match.rows[0];
+    const code = String(row.code ?? "").trim();
+    const name = String(row.name ?? "").trim() || agName;
+    return { id: Number(row.id), label: code ? `(${code}) ${name}` : name };
+  }
+  return { id: 0, label: agCode ? `(${agCode}) ${agName}` : agName };
+}
+
+async function resolveOrCreateAgencyAgentId(db: SqlClient, user: AccessUser): Promise<number | null> {
+  if (user.roleName !== "Agency" && user.roleName !== "Agencier") return null;
+  if (user.agentId != null && user.agentId > 0) return user.agentId;
+  if (user.agencierId == null || user.agencierId <= 0) return null;
+  const agRes = await db.query<{
+    id: number;
+    name: string | null;
+    email: string | null;
+    mobile: string | null;
+    phone: string | null;
+    address: string | null;
+  }>(
+    `SELECT id, name, email, mobile, phone, address
+     FROM agenciers
+     WHERE id = $1 AND deleted_at IS NULL
+     LIMIT 1`,
+    [user.agencierId],
+  );
+  const ag = agRes.rows[0];
+  const agName = String(ag?.name ?? "").trim() || user.name || `Agency #${user.agencierId}`;
+  const agEmail = String(ag?.email ?? "").trim();
+  const existing = await db.query<{ id: number }>(
+    `SELECT id
+     FROM agents
+     WHERE deleted_at IS NULL
+       AND (
+         ($1 <> '' AND LOWER(btrim(COALESCE(email, ''))) = LOWER($1))
+         OR ($2 <> '' AND LOWER(btrim(COALESCE(name, ''))) = LOWER($2))
+       )
+     ORDER BY id ASC
+     LIMIT 1`,
+    [agEmail, agName],
+  );
+  if (existing.rows[0]) return Number(existing.rows[0].id);
+
+  const code = await allocateAgentCode(db);
+  const inserted = await db.query<{ id: number }>(
+    `INSERT INTO agents (code, name, email, mobile, phone, address, status, created_at, updated_at)
+     VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), 'A', NOW(), NOW())
+     RETURNING id`,
+    [
+      code,
+      agName,
+      agEmail,
+      String(ag?.mobile ?? "").trim(),
+      String(ag?.phone ?? "").trim(),
+      String(ag?.address ?? "").trim(),
+    ],
+  );
+  return inserted.rows[0] ? Number(inserted.rows[0].id) : null;
+}
+
 export async function loadBreadForm(slug: string, mode: "add" | "edit", id: number | null, viewer?: AccessUser | null): Promise<{ title: string; slug: string; fields: FormField[] } | null> {
   if (isSettingsSlug(slug)) {
     if (mode !== "edit" || id == null || !viewer) return null;
@@ -509,6 +612,9 @@ export async function loadBreadForm(slug: string, mode: "add" | "edit", id: numb
       if (!related || details.type !== "belongsTo" || !column || !columns.has(column)) continue;
       const value = (current[column] ?? "").trim();
       let restrict: { column: "id" | "agent_id"; value: number } | undefined;
+      let fieldValue = value;
+      let fieldReadOnly: boolean | undefined;
+      let customOptions: FormChoice[] | undefined;
       if (viewer?.roleName === "Agent" && viewer.agentId != null) {
         if (column === "agent_id") restrict = { column: "id", value: viewer.agentId };
         else if (column === "sub_agent_id") restrict = { column: "agent_id", value: viewer.agentId };
@@ -517,16 +623,38 @@ export async function loadBreadForm(slug: string, mode: "add" | "edit", id: numb
         if (column === "sub_agent_id") restrict = { column: "id", value: viewer.subAgentId };
         else if (column === "agent_id" && parentAgentId != null) restrict = { column: "id", value: parentAgentId };
       }
+      if (type.table === "candidates" && (viewer?.roleName === "Agency" || viewer?.roleName === "Agencier")) {
+        if (column === "agent_id") {
+          const agencyAgent = await findAgencyAgentForViewer(viewer);
+          if (agencyAgent) {
+            fieldReadOnly = true;
+            if (agencyAgent.id > 0) {
+              restrict = { column: "id", value: agencyAgent.id };
+              if (mode === "add" || !fieldValue) fieldValue = String(agencyAgent.id);
+            } else {
+              fieldValue = "__self__";
+              customOptions = [{ value: "__self__", label: agencyAgent.label }];
+            }
+          }
+        } else if (column === "agencier_id" && viewer.agencierId != null && viewer.agencierId > 0) {
+          restrict = { column: "id", value: viewer.agencierId };
+          fieldReadOnly = true;
+          if (mode === "add" || !fieldValue) fieldValue = String(viewer.agencierId);
+        }
+      }
       const multiExamGroup = type.table === "exams" && column === "class_group_id";
-      const normalizedValue = multiExamGroup ? parseExamGroupIds(value).join(",") : value;
+      const normalizedValue = multiExamGroup ? parseExamGroupIds(fieldValue).join(",") : fieldValue;
       fields.push({
         name: column,
         label: row.display_name,
         input: "select",
         required: row.required === 1,
         multiple: multiExamGroup,
-        options: await relatedChoices(related, details.label, multiExamGroup ? "" : value, restrict, columnNames(catalog, related)),
+        options:
+          customOptions ??
+          (await relatedChoices(related, details.label, multiExamGroup ? "" : fieldValue, restrict, columnNames(catalog, related))),
         value: normalizedValue,
+        readOnly: fieldReadOnly,
       });
       continue;
     }
@@ -568,6 +696,20 @@ export async function loadBreadForm(slug: string, mode: "add" | "edit", id: numb
         { value: "Individual", label: "Individual" },
       ],
       value: id == null ? "Company" : normalizeCompanyEntityType(current.owner_name),
+    });
+  }
+  if (type.table === "candidates" && columns.has("applied_position") && !fields.some((field) => field.name === "applied_position")) {
+    fields.push({
+      name: "applied_position",
+      label: "Applied Position",
+      input: "select",
+      required: false,
+      multiple: false,
+      options: [
+        { value: "Already Applied", label: "Already Applied (from Job Page)" },
+        { value: "Wants to Apply", label: "Wants to Apply for Job Position" },
+      ],
+      value: (current.applied_position ?? "").trim(),
     });
   }
   if (type.table === "companiers" && columns.has("contact_type") && !fields.some((field) => field.name === "contact_type")) {
@@ -631,6 +773,28 @@ export async function loadBreadForm(slug: string, mode: "add" | "edit", id: numb
       multiple: false,
       options: [],
       value: current.employer_liability_file_path ?? "",
+      accept: "image/jpeg,image/png,image/webp,application/pdf",
+    });
+    pushIfMissing({
+      name: "rental_agreement_file_path",
+      label: "Rental Agreement",
+      input: "file",
+      required: false,
+      multiple: false,
+      options: [],
+      value: current.rental_agreement_file_path ?? "",
+      accept: "image/jpeg,image/png,image/webp,application/pdf",
+    });
+  }
+  if (type.table === "document_types" && columns.has("file_path") && !fields.some((field) => field.name === "file_path")) {
+    fields.push({
+      name: "file_path",
+      label: "Document",
+      input: "file",
+      required: false,
+      multiple: false,
+      options: [],
+      value: current.file_path ?? "",
       accept: "image/jpeg,image/png,image/webp,application/pdf",
     });
   }
@@ -933,6 +1097,27 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
     if (found) found.value = scope.agentId;
     else assignments.push({ column: "agent_id", value: scope.agentId, relationship: true });
   }
+  if (scope.kind === "agencier" && type.table === "candidates") {
+    if (columns.has("agencier_id")) {
+      const foundAgencier = assignments.find((item) => item.column === "agencier_id");
+      if (foundAgencier) foundAgencier.value = scope.agencierId;
+      else assignments.push({ column: "agencier_id", value: scope.agencierId, relationship: true });
+    }
+    if (columns.has("agent_id")) {
+      const poolSqlDirect: SqlClient = {
+        query: async (sql, values) => {
+          const result = await pool.query(sql, values);
+          return { rows: result.rows, rowCount: result.rowCount };
+        },
+      };
+      const resolvedAgentId = await resolveOrCreateAgencyAgentId(poolSqlDirect, user);
+      if (resolvedAgentId != null) {
+        const foundAgent = assignments.find((item) => item.column === "agent_id");
+        if (foundAgent) foundAgent.value = resolvedAgentId;
+        else assignments.push({ column: "agent_id", value: resolvedAgentId, relationship: true });
+      }
+    }
+  }
   if (scope.kind === "subAgent" && columns.has("sub_agent_id")) {
     const existing = assignments.find((item) => item.column === "sub_agent_id");
     if (existing) existing.value = scope.subAgentId;
@@ -946,6 +1131,9 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
         else assignments.push({ column: "agent_id", value: parentAgentId, relationship: true });
       }
     }
+  }
+  if (id == null && type.table === "companiers" && columns.has("created_by_user_id")) {
+    mergeColumnAssignment(assignments, "created_by_user_id", user.id, false);
   }
   if (id == null && type.table === "sub_agent_payment_requests" && columns.has("status") && !assignments.some((item) => item.column === "status")) {
     assignments.push({ column: "status", value: SUB_AGENT_PAYMENT_STATUS_DEFAULT, relationship: false });
@@ -1001,6 +1189,28 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
     if (!contactCheck.ok) throw new Error(contactCheck.error);
     if (contactAssignment) contactAssignment.value = contactCheck.contactType;
     else assignments.push({ column: "contact_type", value: contactCheck.contactType, relationship: false });
+  }
+  if (type.table === "companiers" && columns.has("email")) {
+    const emailAssignment = assignments.find((item) => item.column === "email");
+    const rawEmail = emailAssignment?.value != null ? String(emailAssignment.value) : incoming.email ?? "";
+    const normalizedEmail = normalizeCompanyEmail(rawEmail);
+    if (emailAssignment) {
+      emailAssignment.value = normalizedEmail || null;
+    }
+    if (normalizedEmail) {
+      const deletedClause = columns.has("deleted_at") ? " AND deleted_at IS NULL" : "";
+      const dupRes = await pool.query<{ id: number }>(
+        `SELECT id
+         FROM companiers
+         WHERE LOWER(TRIM(COALESCE(email, ''))) = $1${deletedClause}
+           AND ($2::int IS NULL OR id <> $2::int)
+         LIMIT 1`,
+        [normalizedEmail, id],
+      );
+      if (dupRes.rows.length > 0) {
+        throw new Error(DUPLICATE_COMPANY_EMAIL_MESSAGE);
+      }
+    }
   }
   if (type.table === "payments") {
     const currencyAssignment = assignments.find((item) => item.column === "currency_id");
@@ -1139,12 +1349,21 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
   const candidateCompanierId = type.table === "candidates" ? assignedId(assignments, "companier_id") : null;
   const candidatePositionId = type.table === "candidates" ? assignedId(assignments, "position_id") : null;
   const candidateStatusValue = type.table === "candidates" ? assignedText(assignments, "status") : null;
+  const candidateCompanyStatusValue = type.table === "candidates" ? assignedText(assignments, "company_status") : null;
+  const candidateReplacedById = type.table === "candidates" ? assignedId(assignments, "replaced_by_candidate_id") : null;
+  const isCandidateReplacement =
+    type.table === "candidates" &&
+    normalizeCompanyStatus(candidateCompanyStatusValue) === "Replace" &&
+    candidateReplacedById != null;
   const candidateNeedsQuotaCheck =
     type.table === "candidates" &&
     (candidateCompanierId != null || candidatePositionId != null);
   const candidateNeedsTx =
     type.table === "candidates" &&
-    (allocateCandidateCode || Boolean(passportField && (id != null || passportField.passport)) || candidateNeedsQuotaCheck);
+    (allocateCandidateCode ||
+      Boolean(passportField && (id != null || passportField.passport)) ||
+      candidateNeedsQuotaCheck ||
+      isCandidateReplacement);
   try {
     const saved =
       type.table === "payments"
@@ -1161,10 +1380,12 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
         : candidateNeedsTx
           ? await withPgTransaction(async (db) => {
             if (candidateNeedsQuotaCheck) {
+              const replacedById = assignedId(assignments, "replaced_by_candidate_id");
               await assertCandidatePositionQuota(db, {
                 companierId: candidateCompanierId,
                 positionId: candidatePositionId,
                 candidateId: id,
+                replacedByCandidateId: replacedById,
                 status: candidateStatusValue,
               });
             }
@@ -1172,6 +1393,22 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
             if (allocateCandidateCode && candidateAgentId != null) await lockedAgentPrefix(db, candidateAgentId);
             const savedId = await persist(db);
             if (allocateCandidateCode && candidateAgentId != null) await assignLegacyCandidateCode(db, savedId, candidateAgentId);
+            if (isCandidateReplacement && candidateReplacedById != null && candidateReplacedById !== savedId) {
+              await db.query(
+                `UPDATE candidates
+                 SET companier_id = NULL,
+                     position_id = NULL,
+                     company_status = 'Replaced'
+                 WHERE id = $1 AND deleted_at IS NULL`,
+                [candidateReplacedById],
+              );
+              await db.query(
+                `UPDATE candidates
+                 SET company_status = 'Active'
+                 WHERE id = $1 AND deleted_at IS NULL`,
+                [savedId],
+              );
+            }
             return savedId;
           })
           : allocateEmployeeCodeOnCreate
@@ -1272,9 +1509,9 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
         );
         const prevSnapshot = previousCandidateState
           ? {
-              companyStatus: previousCandidateState.company_status,
-              replacedByCandidateId: previousCandidateState.replaced_by_candidate_id,
-            }
+            companyStatus: previousCandidateState.company_status,
+            replacedByCandidateId: previousCandidateState.replaced_by_candidate_id,
+          }
           : null;
         if (
           afterReplacedById != null &&
@@ -1288,8 +1525,8 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
           const positionId =
             assignedId(assignments, "position_id") ?? normalizeOptionalId(previousCandidateState?.position_id);
           await recordCandidateReplacement({
-            replacedCandidateId: saved,
-            replacementCandidateId: afterReplacedById,
+            replacedCandidateId: afterReplacedById,
+            replacementCandidateId: saved,
             previousCompanyStatus: previousCandidateState?.company_status ?? null,
             previousReplacementCandidateId: normalizeOptionalId(previousCandidateState?.replaced_by_candidate_id),
             companierId,

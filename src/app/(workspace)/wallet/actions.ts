@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requestIp, requireUser } from "@/server/current-user";
 import { writeAudit } from "@/server/audit";
-import { validateCurrencyExchangeRate } from "@/lib/currency-rate";
+import { parsePositiveExchangeRate } from "@/lib/currency-rate";
 import { isPositiveAmount } from "@/lib/money";
 import {
   acceptedIdempotencyKey,
@@ -125,11 +125,8 @@ async function submitWalletPayment(formData: FormData): Promise<void> {
   if (!isPositiveAmount(amount)) throw new WalletValidationError("Enter an amount greater than zero.");
   const currencyId = Number(text(formData, "currency_id"));
   if (![1, 2].includes(currencyId)) throw new WalletValidationError("Choose a currency.");
-  const rateCheck = validateCurrencyExchangeRate({
-    currencyId,
-    exchangeRate: text(formData, "exchange_rate"),
-  });
-  if (!rateCheck.ok) throw new WalletValidationError(rateCheck.error);
+  const parsedRate = parsePositiveExchangeRate(text(formData, "exchange_rate"));
+  const initialExchangeRate = currencyId === 1 ? (parsedRate != null ? String(parsedRate) : null) : parsedRate != null ? String(parsedRate) : "1";
   const paymentMethod = text(formData, "payment_method");
   if (!["ONLINE", "CHEQUE", "CASH"].includes(paymentMethod)) throw new WalletValidationError("Choose a payment method.");
   const invoiceNo = text(formData, "invoice_no") || newInvoiceNo();
@@ -194,7 +191,7 @@ async function submitWalletPayment(formData: FormData): Promise<void> {
           chequeFilePath,
           accountName: submission.accountName,
           currencyId,
-          exchangeRate: rateCheck.exchangeRate,
+          exchangeRate: initialExchangeRate,
           paymentMethod,
           paymentReceiver: submission.paymentReceiver,
           paymentReceivedLocation: submission.paymentReceivedLocation,

@@ -128,10 +128,11 @@ export async function loadWallet(user: AccessUser, query: string, page: number, 
       balanceLabel: formatLedgerMoney("€", balance),
     } satisfies WalletEntry;
   });
+  const latestBalance = rows.length > 0 ? (runningBalances.at(-1) ?? "0") : String(balance.rows[0]?.balance ?? "0");
   return {
     canAdd: user.agentId != null || user.subAgentId != null,
     invoiceNo: newInvoiceNo(),
-    balanceLabel: formatLedgerMoney("€", String(balance.rows[0]?.balance ?? "0")),
+    balanceLabel: formatLedgerMoney("€", latestBalance),
     currencies: (currencies.rows as Array<{ id: number; short_name: string | null; symbol: string | null }>).map((row) => ({
       id: row.id,
       label: `${row.short_name ?? "Currency"} (${row.symbol ?? ""})`.trim(),

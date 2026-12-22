@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-export const AGENT_REQUIRED_MESSAGE = "Please select an Agent Name.";
-
 export const CV_MAX_BYTES = 5 * 1024 * 1024;
 export const CV_ACCEPT_ATTR =
   ".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -116,11 +114,6 @@ export const candidateRegistrationSchema = z
     email: z.string().trim().toLowerCase().email("Enter a valid email address.").max(255),
     presentAddress: optionalText(255),
     permanentAddress: optionalText(255),
-    agentId: z
-      .string()
-      .trim()
-      .refine((v) => /^[1-9]\d*$/.test(v), AGENT_REQUIRED_MESSAGE)
-      .transform((v) => Number(v)),
     password: z.string().min(8, "Password must be at least 8 characters.").max(128, "Password is too long."),
     passwordConfirmation: z.string().min(1, "Please confirm your password."),
   })
@@ -150,7 +143,6 @@ export function parseCandidateRegistrationFormData(
     email: str(formData, "email"),
     presentAddress: str(formData, "present_address_house"),
     permanentAddress: str(formData, "permanent_address_house"),
-    agentId: str(formData, "agent_id"),
     password: str(formData, "password"),
     passwordConfirmation: str(formData, "password_confirmation"),
   });

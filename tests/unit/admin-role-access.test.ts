@@ -158,14 +158,14 @@ describe("staff and party restrictions", () => {
     expect(candidateFilterSql(user({ roleName: "Employee", candidateId: 9, permissions: ["browse_candidates", "edit_candidates"] }), [])).toBe("FALSE");
     expect(recordScope(user({ roleName: "User", candidateId: 9, permissions: ["browse_candidates"] })).kind).toBe("office");
     expect(candidateFilterSql(user({ roleName: "User", candidateId: 9, permissions: ["browse_candidates"] }), [])).toBe("FALSE");
-    expect(canMutateTable(user({ roleName: "Agent", agentId: 4, permissions: ["add_candidates", "edit_candidates", "delete_candidates"] }), "candidates", "add")).toBe(false);
+    expect(canMutateTable(user({ roleName: "Agent", agentId: 4, permissions: ["add_candidates", "edit_candidates", "delete_candidates"] }), "candidates", "add")).toBe(true);
 
     const agentParams: unknown[] = [];
     expect(visibilitySql(candidates, agent, agentParams)).toBe(`"agent_id" = $1`);
     expect(agentParams).toEqual([4]);
     expect(canBrowseTable(agent, "candidates")).toBe(true);
     expect(canMutateTable(agent, "candidates", "edit")).toBe(false);
-    expect(canMutateTable(agent, "candidates", "add")).toBe(false);
+    expect(canMutateTable(agent, "candidates", "add")).toBe(true);
     expect(canMutateTable(agent, "candidates", "delete")).toBe(false);
     expect(canCandidateAction(agent, "approve")).toBe(false);
     expect(canMutateTable(agency, "candidates", "delete")).toBe(false);

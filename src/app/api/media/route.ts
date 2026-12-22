@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { NextResponse } from "next/server";
+import { isInlineViewableMime, renderInlineFileViewerHtml, wantsHtmlFileViewer } from "@/lib/file-viewer-html";
 import { isLikelyMediaPath, legacyStorageUrl, normalizeMediaPath } from "@/lib/media";
 import { getCurrentUser } from "@/server/current-user";
 import { mimeTypeForPath, resolveLocalDiskMedia } from "@/server/local-media";
@@ -20,7 +21,9 @@ function decodeSafePath(raw: string): string | null {
 
 /** Same-origin stand-in for Voyager storage and local stored uploads. Public files stay public. Every other file needs a matching record in scope. */
 export async function GET(request: Request) {
-  const raw = new URL(request.url).searchParams.get("path") ?? "";
+  const url = new URL(request.url);
+  const raw = url.searchParams.get("path") ?? "";
+  const forceDownload = url.searchParams.get("download") === "1";
   const decoded = decodeSafePath(raw);
   if (decoded == null) return new NextResponse("Not found", { status: 404 });
   const mediaPath = normalizeMediaPath(decoded).replace(/^\/+/, "");
@@ -36,12 +39,28 @@ export async function GET(request: Request) {
       (user && (!user.status || user.status === "A") && (await canReadStoredFile(user, { id, createdBy: file.createdBy }))) ||
       (await isPublishedMedia(mediaPath));
     if (!allowed) return new NextResponse("Not found", { status: 404 });
+    if (!forceDownload && wantsHtmlFileViewer(request, file.mimeType)) {
+      return new NextResponse(
+        renderInlineFileViewerHtml({
+          requestUrl: request.url,
+          fileName: file.originalName,
+          mimeType: file.mimeType,
+        }),
+        {
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+          },
+        },
+      );
+    }
     try {
       const bytes = await fs.readFile(file.absolute);
       return new NextResponse(bytes, {
         headers: {
           "Content-Type": file.mimeType,
-          "Content-Disposition": `inline; filename="${file.originalName.replace(/["\r\n]/g, "")}"`,
+          "Content-Disposition": `${forceDownload ? "attachment" : "inline"}; filename="${file.originalName.replace(/["\r\n]/g, "")}"`,
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
         },
@@ -57,10 +76,26 @@ export async function GET(request: Request) {
 
   const localDisk = await resolveLocalDiskMedia(mediaPath);
   if (localDisk) {
+    if (!forceDownload && wantsHtmlFileViewer(request, localDisk.mimeType)) {
+      return new NextResponse(
+        renderInlineFileViewerHtml({
+          requestUrl: request.url,
+          fileName: localDisk.name,
+          mimeType: localDisk.mimeType,
+        }),
+        {
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+          },
+        },
+      );
+    }
     return new NextResponse(new Uint8Array(localDisk.bytes), {
       headers: {
         "Content-Type": localDisk.mimeType,
-        "Content-Disposition": `inline; filename="${localDisk.name.replace(/["\r\n]/g, "")}"`,
+        "Content-Disposition": `${forceDownload ? "attachment" : "inline"}; filename="${localDisk.name.replace(/["\r\n]/g, "")}"`,
         "Cache-Control": "public, max-age=86400",
         "X-Content-Type-Options": "nosniff",
       },
@@ -75,9 +110,32 @@ export async function GET(request: Request) {
     if (upstream.ok && upstream.body) {
       const headerType = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
       const type = headerType && headerType !== "application/octet-stream" ? headerType : mimeTypeForPath(mediaPath);
+      const isViewable = isInlineViewableMime(type);
+      const fileName = (mediaPath.split("/").pop() || "file").replace(/["\r\n]/g, "");
+      if (!forceDownload && wantsHtmlFileViewer(request, type)) {
+        return new NextResponse(
+          renderInlineFileViewerHtml({
+            requestUrl: request.url,
+            fileName,
+            mimeType: type,
+          }),
+          {
+            headers: {
+              "Content-Type": "text/html; charset=utf-8",
+              "Cache-Control": "no-store",
+              "X-Content-Type-Options": "nosniff",
+            },
+          },
+        );
+      }
       return new NextResponse(upstream.body, {
         headers: {
           "Content-Type": type,
+          ...(forceDownload
+            ? { "Content-Disposition": `attachment; filename="${fileName}"` }
+            : isViewable
+              ? { "Content-Disposition": `inline; filename="${fileName}"` }
+              : {}),
           "Cache-Control": "public, max-age=86400",
           "X-Content-Type-Options": "nosniff",
         },

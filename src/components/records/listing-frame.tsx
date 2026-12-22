@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { statusTone } from "@/components/records/listing";
+import { PageBoundaryButton, PageJump } from "@/components/records/page-jump";
 
 export function savedNotice(title: string, saved?: string): string | null {
   if (saved === "created") return `${title} created successfully.`;
@@ -75,6 +76,7 @@ export function ListingPager({
     <>
       <span className="listing-pager-meta">{known ? `Page ${page} of ${pages}` : `Page ${page}`}</span>
       <div className="listing-pager-controls">
+        {known && pages > 1 ? <PageBoundaryButton direction="first" page={page} pages={pages} /> : null}
         {previousHref ? (
           <Link href={previousHref} className="listing-btn">
             Previous
@@ -86,7 +88,8 @@ export function ListingPager({
             Next
           </Link>
         ) : null}
-        {jump}
+        {known && pages > 1 ? <PageBoundaryButton direction="last" page={page} pages={pages} /> : null}
+        {jump ?? (known && pages > 1 ? <PageJump page={page} pages={pages} /> : null)}
       </div>
     </>
   );

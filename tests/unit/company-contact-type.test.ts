@@ -3,8 +3,10 @@ import { sectionKeyFor } from "@/components/records/form-sections";
 import {
   COMPANY_CONTACT_TYPE,
   CONTACT_TYPE_REQUIRED_MESSAGE,
+  DUPLICATE_COMPANY_EMAIL_MESSAGE,
   INDIVIDUAL_CONTACT_TYPES,
   normalizeCompanyContactType,
+  normalizeCompanyEmail,
   validateCompanyContactType,
 } from "@/lib/company-contact-type";
 
@@ -53,5 +55,12 @@ describe("company contact type conditional logic", () => {
     expect(sectionKeyFor("employer_liability_expire_date", "date")).toBe("employer_liability");
     expect(sectionKeyFor("employer_liability_file_path", "file")).toBe("employer_liability");
     expect(sectionKeyFor("ame", "text")).toBe("identification");
+  });
+
+  it("normalizes company email cleanly for duplicate checks", () => {
+    expect(normalizeCompanyEmail("  ShamimEbna@Gmail.COM  ")).toBe("shamimebna@gmail.com");
+    expect(normalizeCompanyEmail("   ")).toBe("");
+    expect(normalizeCompanyEmail(null)).toBe("");
+    expect(DUPLICATE_COMPANY_EMAIL_MESSAGE).toBe("This email address is already registered to another company.");
   });
 });

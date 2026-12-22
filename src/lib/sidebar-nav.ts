@@ -1,6 +1,6 @@
 export type SidebarNavGroup = {
   title: string;
-  items: Array<{ href: string; label: string }>;
+  items: Array<{ href: string; label: string; badge?: number }>;
 };
 
 const RECORD_SLUG_ALIASES: Record<string, string> = {

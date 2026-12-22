@@ -6,6 +6,11 @@ export type CompanyEntityType = "Company" | "Individual";
 export type CompanyContactType = typeof COMPANY_CONTACT_TYPE | (typeof INDIVIDUAL_CONTACT_TYPES)[number];
 
 export const CONTACT_TYPE_REQUIRED_MESSAGE = "Please select Contact Type (Domestic or Agriculture Labour).";
+export const DUPLICATE_COMPANY_EMAIL_MESSAGE = "This email address is already registered to another company.";
+
+export function normalizeCompanyEmail(raw: string | null | undefined): string {
+  return (raw ?? "").trim().toLowerCase();
+}
 
 export function normalizeCompanyContactType(
   entityType: CompanyEntityType,

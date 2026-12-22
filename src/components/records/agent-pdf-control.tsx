@@ -1,7 +1,7 @@
 "use client";
 
 import { FileText } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { FilterOption } from "@/server/candidate-board";
 
 export function AgentPdfControl({
@@ -15,11 +15,13 @@ export function AgentPdfControl({
   canSwitchAgents: boolean;
   canViewOwnPdf: boolean;
 }) {
+  const [prevInitialAgentId, setPrevInitialAgentId] = useState(initialAgentId);
   const [selectedAgentId, setSelectedAgentId] = useState(initialAgentId);
 
-  useEffect(() => {
+  if (initialAgentId !== prevInitialAgentId) {
+    setPrevInitialAgentId(initialAgentId);
     setSelectedAgentId(initialAgentId);
-  }, [initialAgentId]);
+  }
 
   if (!canSwitchAgents) {
     if (!canViewOwnPdf) return null;
