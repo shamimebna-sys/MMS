@@ -1,11 +1,11 @@
 "use client";
 
-import { Search } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useEffect, useState } from "react";
 import { reviewCandidateRegistrationStateAction, type ReviewActionState } from "@/app/(workspace)/records/actions";
 import { ListingShell } from "@/components/records/listing-frame";
+import { LiveSearchForm } from "@/components/records/live-search-form";
 import { REVIEW_AGENT_REQUIRED_MESSAGE, type ReviewDecision } from "@/lib/candidate-registration-review";
 import type { PendingRegistration, ReviewAgentOption } from "@/server/candidate-registration-review";
 
@@ -138,26 +138,18 @@ export function CandidateApprovalTable({
       description="Review self-registered candidates, assign an agent, and approve or reject pending accounts."
       count={`${rows.length} pending ${rows.length === 1 ? "candidate" : "candidates"}`}
       toolbar={
-        <form className="listing-toolbar" action="/records/candidate-approval">
-          <label className="listing-search">
-            <span className="sr-only">Search pending candidates</span>
-            <Search className="listing-search-icon" />
-            <input
-              name="q"
-              defaultValue={q}
-              placeholder="Name, passport, mobile, email"
-              className="listing-field"
-            />
-          </label>
-          <button type="submit" className="listing-btn">
-            Search
-          </button>
+        <LiveSearchForm
+          action="/records/candidate-approval"
+          initialQuery={q}
+          placeholder="Name, passport, mobile, email"
+          ariaLabel="Search pending candidates"
+        >
           {q ? (
             <Link href="/records/candidate-approval" className="listing-clear">
               Clear all
             </Link>
           ) : null}
-        </form>
+        </LiveSearchForm>
       }
       footer={null}
     >

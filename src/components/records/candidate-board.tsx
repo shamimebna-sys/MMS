@@ -1,6 +1,7 @@
-import { Mail, Phone, Plus, Search, type LucideIcon } from "lucide-react";
+import { Mail, Phone, Plus, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { AgentPdfControl } from "@/components/records/agent-pdf-control";
+import { LiveSearchForm } from "@/components/records/live-search-form";
 import { RoleSelect } from "@/components/records/role-select";
 import type { CandidateFilters, CandidateRow, FilterOption } from "@/server/candidate-board";
 import { CANDIDATE_PAGE_SIZE } from "@/server/candidate-board";
@@ -307,17 +308,12 @@ export function CandidateBoard({
         ) : null
       }
       toolbar={
-        <form className="listing-toolbar" action="/records/candidates">
-          <label className="listing-search">
-            <span className="sr-only">Search</span>
-            <Search className="listing-search-icon" />
-            <input
-              name="q"
-              defaultValue={filters.q}
-              placeholder="Name, code, passport, mobile, email"
-              className="listing-field"
-            />
-          </label>
+        <LiveSearchForm
+          action="/records/candidates"
+          initialQuery={filters.q}
+          placeholder="Name, code, passport, mobile, email"
+          ariaLabel="Search"
+        >
           <label className="listing-select">
             <span className="sr-only">Search field</span>
             <select name="field" defaultValue={filters.field || "name"} className="listing-field" aria-label="Search field">
@@ -343,15 +339,12 @@ export function CandidateBoard({
             value={filters.position}
             options={options.positions}
           />
-          <button type="submit" className="listing-btn">
-            Search
-          </button>
           {filtered ? (
             <Link href="/records/candidates" className="listing-clear">
               Clear all
             </Link>
           ) : null}
-        </form>
+        </LiveSearchForm>
       }
       footer={
         <ListingPager

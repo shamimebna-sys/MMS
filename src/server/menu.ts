@@ -101,6 +101,7 @@ export async function loadMenu(user: AccessUser): Promise<NavGroup[]> {
       .map((child) => {
         const href = hrefFor(child, tables);
         if (!href || (!panel && !allowed(child, href, user, tables))) return null;
+        if (item.title === "Sub Agent Panel" && href === "/records/candidates/new") return null;
         return { href, label: child.title };
       })
       .filter((child): child is { href: string; label: string } => child != null);

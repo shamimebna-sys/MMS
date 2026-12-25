@@ -48,6 +48,9 @@ export function canCandidateAction(user: AccessUser, action: CandidateAction): b
   if (user.roleName === "Agent") {
     return user.agentId != null && user.agentId > 0 && action === "add";
   }
+  if (user.roleName === "Sub Agent") {
+    return user.subAgentId != null && user.subAgentId > 0 && action === "add";
+  }
   if (user.roleName === "Agency" || user.roleName === "Agencier") {
     const hasParty = (user.agencierId != null && user.agencierId > 0) || (user.agentId != null && user.agentId > 0);
     if (!hasParty) return false;

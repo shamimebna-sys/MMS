@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Portrait } from "@/components/media/portrait";
+import { LiveSearchForm } from "@/components/records/live-search-form";
 import { listPublicCandidates } from "@/server/public-site";
 
 export const metadata: Metadata = { title: "Candidates · EUJOBBD" };
@@ -21,10 +22,16 @@ export default async function CandidatesPage({ searchParams }: { searchParams: P
           <h1 className="mt-3 text-4xl sm:text-5xl font-semibold tracking-tight">Candidates</h1>
           <p className="mt-3 text-sm text-slate-500">{data.total.toLocaleString()} public profiles. Contact details stay with the office.</p>
         </div>
-        <form action="/candidates" className="flex gap-2">
-          <input name="q" defaultValue={q} placeholder="Search by name" className="h-12 w-56 rounded-full border border-slate-200 bg-white px-4" />
-          <button type="submit" className="h-12 rounded-full bg-[#1f9d4a] px-5 text-sm font-semibold text-white">Search</button>
-        </form>
+        <LiveSearchForm
+          action="/candidates"
+          initialQuery={q}
+          placeholder="Search by name"
+          ariaLabel="Search candidates by name"
+          className="flex gap-2"
+          searchWrapClassName=""
+          inputClassName="h-12 w-56 rounded-full border border-slate-200 bg-white px-4"
+          showIcon={false}
+        />
       </div>
       <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {data.rows.map((person) => (

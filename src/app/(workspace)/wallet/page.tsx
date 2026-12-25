@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { ExternalLink, FileText, Plus, Search, Upload } from "lucide-react";
+import { ExternalLink, FileText, Plus, Upload } from "lucide-react";
 import { isImagePath } from "@/lib/media";
 import { saveWalletPaymentStateAction } from "@/app/(workspace)/wallet/actions";
 import { BreadFormShell } from "@/components/records/bread-form-shell";
 import { DefaultDateTimeInput } from "@/components/records/default-date-time-input";
 import { ListingPager } from "@/components/records/listing-frame";
+import { LiveSearchForm } from "@/components/records/live-search-form";
 import { keepIdempotencyKey } from "@/lib/payment-idempotency";
 import { FormModal } from "@/components/records/form-modal";
 import { CreateSectionHeading } from "@/components/records/create-section";
@@ -176,17 +177,16 @@ export default async function WalletPage({
           <h2 className="text-[14px] font-semibold text-[var(--listing-heading)]">
             Payment Ledger — Balance: {wallet.balanceLabel}
           </h2>
-          <form className="flex items-center gap-2" action="/wallet">
+          <LiveSearchForm
+            action="/wallet"
+            initialQuery={wallet.query}
+            placeholder="Search…"
+            ariaLabel="Search ledger"
+            className="flex items-center gap-2"
+            searchWrapStyle={{ flex: "0 1 16rem" }}
+          >
             <input type="hidden" name="size" value={wallet.pageSize} />
-            <label className="listing-search" style={{ flex: "0 1 16rem" }}>
-              <span className="sr-only">Search ledger</span>
-              <Search className="listing-search-icon" />
-              <input name="q" defaultValue={wallet.query} placeholder="Search…" className="listing-field" />
-            </label>
-            <button type="submit" className="listing-btn">
-              Search
-            </button>
-          </form>
+          </LiveSearchForm>
         </div>
 
         <div className="overflow-x-auto">

@@ -1,4 +1,4 @@
-import { Plus, Search } from "lucide-react";
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { canOperateArc } from "@/lib/arc-records";
@@ -15,6 +15,7 @@ import { pool } from "@/lib/db";
 import { BreadTable } from "@/components/records/bread-table";
 import { RecordComposer } from "@/components/records/record-composer";
 import { ListingPager, ListingShell, savedNotice, StatusPill } from "@/components/records/listing-frame";
+import { LiveSearchForm } from "@/components/records/live-search-form";
 import { addLabel, columnHeading, isStatusColumn, listingDescription } from "@/components/records/listing";
 import { CandidateFile } from "@/components/records/candidate-file";
 import { CandidateBoard } from "@/components/records/candidate-board";
@@ -534,21 +535,18 @@ export default async function ResourceListPage({
           </>
         }
         toolbar={
-          <form className="listing-toolbar" action={`/records/${resource.slug}`}>
-            <label className="listing-search">
-              <span className="sr-only">Search {resource.title}</span>
-              <Search className="listing-search-icon" />
-              <input name="q" defaultValue={q} placeholder={`Search ${resource.title.toLowerCase()}…`} className="listing-field" />
-            </label>
-            <button type="submit" className="listing-btn">
-              Search
-            </button>
+          <LiveSearchForm
+            action={`/records/${resource.slug}`}
+            initialQuery={q}
+            placeholder={`Search ${resource.title.toLowerCase()}…`}
+            ariaLabel={`Search ${resource.title}`}
+          >
             {q ? (
               <Link href={`/records/${resource.slug}`} className="listing-clear">
                 Clear all
               </Link>
             ) : null}
-          </form>
+          </LiveSearchForm>
         }
         footer={
           <ListingPager

@@ -68,9 +68,12 @@ export async function registerAction(
       }
 
       let validJobId: number | null = null;
+      let validJobName: string | null = null;
+      let matchedPositionId: number | null = null;
       if (requestedJobId) {
-        const jobRes = await db.query<{ id: number; expired_date: string | null }>(
+        const jobRes = await db.query<{ id: number; name: string | null; expired_date: string | null }>(
           `SELECT g.id,
+                  g.name,
                   (
                     SELECT NULLIF(btrim(al.metadata->>'expiredDate'), '')
                     FROM audit_logs al
@@ -92,6 +95,16 @@ export async function registerAction(
             throw new Error(JOB_POST_EXPIRED_MESSAGE);
           }
           validJobId = Number(jobRes.rows[0].id);
+          validJobName = (jobRes.rows[0].name ?? "").trim() || null;
+          if (validJobName) {
+            const posRes = await db.query<{ id: number }>(
+              `SELECT id FROM positions WHERE LOWER(btrim(title)) = LOWER(btrim($1)) ORDER BY id ASC LIMIT 1`,
+              [validJobName],
+            );
+            if (posRes.rows.length > 0) {
+              matchedPositionId = Number(posRes.rows[0].id);
+            }
+          }
         }
       }
 
@@ -101,11 +114,13 @@ export async function registerAction(
         `INSERT INTO candidates (
            name, father_name, mother_name, gender, dob, passport_no,
            mobile, email, present_address_house, permanent_address_house,
-           agent_id, class_group_id, cv_file_path, nationality, status, created_at, updated_at
+           agent_id, class_group_id, applied_position, applied_position_id, applied_position_source,
+           cv_file_path, nationality, status, created_at, updated_at
          ) VALUES (
            $1, $2, $3, $4, $5::date, $6,
            $7, $8, $9, $10,
-           NULL, $11, $12, 'Bangladesh', $13, NOW(), NOW()
+           NULL, $11, $12, $13, $14,
+           $15, 'Bangladesh', $16, NOW(), NOW()
          ) RETURNING id`,
         [
           input.name,
@@ -119,6 +134,9 @@ export async function registerAction(
           input.presentAddress,
           input.permanentAddress,
           validJobId,
+          validJobName,
+          matchedPositionId,
+          validJobId != null ? "job_page" : null,
           storedCv?.path ?? null,
           CANDIDATE_PENDING_STATUS,
         ],

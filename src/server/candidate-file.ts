@@ -74,6 +74,8 @@ const BASIC_FIELDS = [
   "position_id",
   "company_status",
   "replaced_by_candidate_id",
+  "applied_position_id",
+  "applied_position_source",
   "stamp_file_path",
   "password",
   "password_confirmation",

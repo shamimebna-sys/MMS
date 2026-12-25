@@ -233,6 +233,8 @@ model Candidate {
   instagramLink String? @map("instagram_link") @db.VarChar(250)
   position String? @db.VarChar(250)
   appliedPosition String? @map("applied_position") @db.VarChar(255)
+  appliedPositionId Int? @map("applied_position_id")
+  appliedPositionSource String? @map("applied_position_source") @db.VarChar(40)
   skillCertificateFilePath String? @map("skill_certificate_file_path") @db.Text
   height String? @db.VarChar(100)
   weight String? @db.VarChar(100)

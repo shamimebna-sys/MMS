@@ -3,7 +3,7 @@
 import { Download, List, Trophy } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { publishExamResultAction } from "@/app/(workspace)/records/actions";
 import { ListingPager } from "@/components/records/listing-frame";
 import type { ExamResultsPageData, ExamResultRow } from "@/server/exam-results";
@@ -53,7 +53,14 @@ export function ExamResultsView({
   );
   const [savingId, setSavingId] = useState<number | null>(null);
   const [rowMessage, setRowMessage] = useState<{ id: number; ok: boolean; text: string } | null>(null);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [, startTransition] = useTransition();
+
+  useEffect(() => {
+    return () => {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    };
+  }, []);
 
   const [prevQ, setPrevQ] = useState(q);
   if (q !== prevQ) {
@@ -95,7 +102,23 @@ export function ExamResultsView({
 
   function handleSearchSubmit(event: React.FormEvent) {
     event.preventDefault();
-    router.push(pageHref(data.exam.id, 1, data.pageSize, searchInput));
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    startTransition(() => {
+      router.replace(pageHref(data.exam.id, 1, data.pageSize, searchInput), { scroll: false });
+    });
+  }
+
+  function scheduleSearch(nextQ: string) {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = setTimeout(() => {
+      searchTimerRef.current = null;
+      startTransition(() => {
+        router.replace(pageHref(data.exam.id, 1, data.pageSize, nextQ), { scroll: false });
+      });
+    }, 300);
   }
 
   function handlePublish(rowId: number) {
@@ -242,7 +265,24 @@ export function ExamResultsView({
               <input
                 type="search"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setSearchInput(next);
+                  scheduleSearch(next);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && searchInput) {
+                    e.preventDefault();
+                    setSearchInput("");
+                    if (searchTimerRef.current) {
+                      clearTimeout(searchTimerRef.current);
+                      searchTimerRef.current = null;
+                    }
+                    startTransition(() => {
+                      router.replace(pageHref(data.exam.id, 1, data.pageSize, ""), { scroll: false });
+                    });
+                  }
+                }}
                 placeholder="Candidate or passport..."
                 className="h-8 w-52 rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-900 outline-none placeholder:text-slate-400 focus:border-slate-400"
               />

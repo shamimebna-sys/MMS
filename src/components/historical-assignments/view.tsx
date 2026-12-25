@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Search } from "lucide-react";
 import { ListingPager, ListingShell } from "@/components/records/listing-frame";
+import { LiveSearchForm } from "@/components/records/live-search-form";
 import { PARTY_CATEGORIES, type HistoricalAssignmentRow } from "@/lib/historical-party-assignment";
 import { assignmentListHref, type AssignmentListPage } from "@/lib/historical-party-assignment-view";
 
@@ -43,12 +43,12 @@ export function AssignmentList({
       description="Read-only stored snapshots. Original name and address stay as recorded at assignment."
       count={`${page.total.toLocaleString()} assignments. ${page.pageSize} rows per page.`}
       toolbar={
-        <form className="listing-toolbar" action="/historical-assignments">
-          <label className="listing-search">
-            <span className="sr-only">Search original name</span>
-            <Search className="listing-search-icon" />
-            <input name="q" defaultValue={filters.q ?? ""} placeholder="Original name" className="listing-field" />
-          </label>
+        <LiveSearchForm
+          action="/historical-assignments"
+          initialQuery={filters.q ?? ""}
+          placeholder="Original name"
+          ariaLabel="Search original name"
+        >
           <div className="listing-select">
             <input name="candidateId" defaultValue={filters.candidateId ?? ""} inputMode="numeric" placeholder="Candidate id" className="control" />
           </div>
@@ -81,15 +81,12 @@ export function AssignmentList({
               className="control"
             />
           </div>
-          <button type="submit" className="listing-btn">
-            Search
-          </button>
           {clear ? (
             <Link href="/historical-assignments" className="listing-clear">
               Clear all
             </Link>
           ) : null}
-        </form>
+        </LiveSearchForm>
       }
       footer={<ListingPager page={page.page} pages={Math.max(1, Math.ceil(page.total / page.pageSize))} previousHref={previous} nextHref={next} />}
     >

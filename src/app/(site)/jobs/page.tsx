@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LiveSearchForm } from "@/components/records/live-search-form";
 import { AddJobPostModal } from "@/components/site/add-job-post-modal";
 import { canManageJobPosts, formatJobPostDate } from "@/lib/job-posts";
 import { getCurrentUser } from "@/server/current-user";
@@ -22,10 +23,16 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
           <h1 className="mt-3 text-4xl sm:text-5xl font-semibold tracking-tight">Jobs</h1>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <form action="/jobs" className="flex gap-2">
-            <input name="q" defaultValue={q} placeholder="Search jobs" className="h-12 w-56 rounded-full border border-slate-200 bg-white px-4" />
-            <button type="submit" className="h-12 rounded-full bg-[#1f9d4a] px-5 text-sm font-semibold text-white">Search</button>
-          </form>
+          <LiveSearchForm
+            action="/jobs"
+            initialQuery={q}
+            placeholder="Search jobs"
+            ariaLabel="Search jobs"
+            className="flex gap-2"
+            searchWrapClassName=""
+            inputClassName="h-12 w-56 rounded-full border border-slate-200 bg-white px-4"
+            showIcon={false}
+          />
           {canAddJob ? <AddJobPostModal /> : null}
         </div>
       </div>

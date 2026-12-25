@@ -3,7 +3,7 @@
 import { Search } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import type { OccupancyCompanyOption } from "@/server/company-license-occupancy";
 
 export function CompanyLicenseOccupancyToolbar({
@@ -20,10 +20,28 @@ export function CompanyLicenseOccupancyToolbar({
   q: string;
 }) {
   const router = useRouter();
+  const [prevQ, setPrevQ] = useState(q);
   const [searchText, setSearchText] = useState(q);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [, startTransition] = useTransition();
   const filtered = Boolean(selectedCompanyId || selectedStatus || q);
 
+  if (q !== prevQ) {
+    setPrevQ(q);
+    setSearchText(q);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
   function navigate(next: { company?: string; status?: string; q?: string }) {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
     const params = new URLSearchParams();
     const nextQ = (next.q ?? searchText).trim();
     const nextCompany = next.company ?? selectedCompanyId;
@@ -32,7 +50,17 @@ export function CompanyLicenseOccupancyToolbar({
     if (nextCompany) params.set("company", nextCompany);
     if (nextStatus) params.set("status", nextStatus);
     const qs = params.toString();
-    router.replace(qs ? `/reports/company-license-occupancy?${qs}` : "/reports/company-license-occupancy");
+    startTransition(() => {
+      router.replace(qs ? `/reports/company-license-occupancy?${qs}` : "/reports/company-license-occupancy", { scroll: false });
+    });
+  }
+
+  function scheduleSearch(nextQ: string) {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      navigate({ q: nextQ });
+    }, 300);
   }
 
   return (
@@ -50,7 +78,18 @@ export function CompanyLicenseOccupancyToolbar({
         <input
           name="q"
           value={searchText}
-          onChange={(e) => setSearchText(e.target.value)}
+          onChange={(e) => {
+            const next = e.target.value;
+            setSearchText(next);
+            scheduleSearch(next);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && searchText) {
+              e.preventDefault();
+              setSearchText("");
+              navigate({ q: "" });
+            }
+          }}
           placeholder="Company, license, A.M.E, candidate, passport, ARC, MP/Visa"
           className="listing-field"
         />
@@ -88,9 +127,6 @@ export function CompanyLicenseOccupancyToolbar({
           <option value="I">Inactive</option>
         </select>
       </label>
-      <button type="submit" className="listing-btn">
-        Search
-      </button>
       {filtered ? (
         <Link href="/reports/company-license-occupancy" className="listing-clear">
           Clear all

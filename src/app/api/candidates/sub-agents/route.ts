@@ -40,8 +40,14 @@ export async function GET(request: Request) {
   const res = await pool.query<{ id: number; label: string | null }>(
     `SELECT id,
             COALESCE(
-              NULLIF(CONCAT_WS(' ', NULLIF(btrim(code), ''), NULLIF(btrim(name), '')), ''),
-              NULLIF(btrim(name), ''),
+              NULLIF(
+                trim(both ' ' FROM CONCAT_WS(
+                  ' ',
+                  CASE WHEN NULLIF(btrim(code), '') IS NULL THEN NULL ELSE '(' || btrim(code) || ')' END,
+                  NULLIF(btrim(name), '')
+                )),
+                ''
+              ),
               'Sub Agent #' || id::text
             ) AS label
      FROM sub_agents
@@ -53,7 +59,7 @@ export async function GET(request: Request) {
   return NextResponse.json({
     subAgents: res.rows.map((row) => ({
       value: String(row.id),
-      label: (row.label ?? "").trim() || `Sub Agent #${row.id}`,
+      label: (row.label ?? "").replace(/\s+null$/i, "").trim() || `Sub Agent #${row.id}`,
     })),
   });
 }

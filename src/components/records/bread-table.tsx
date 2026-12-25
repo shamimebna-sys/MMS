@@ -1,8 +1,9 @@
-import { Plus, Search } from "lucide-react";
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import type { BreadList } from "@/server/browse";
 import { isImagePath } from "@/lib/media";
 import { FileValue } from "@/components/media/file-value";
+import { LiveSearchForm } from "@/components/records/live-search-form";
 import { ListingPager, ListingShell, savedNotice, StatusPill } from "@/components/records/listing-frame";
 import { addLabel, isStatusColumn, listingCountLabel, listingDescription } from "@/components/records/listing";
 import { PaymentApprovalButton, type PaymentApprovalDetails } from "@/components/records/payment-approval-button";
@@ -135,20 +136,15 @@ export function BreadTable({
         ) : null
       }
       toolbar={
-        <form className="listing-toolbar" action={`/records/${bread.slug}`}>
+        <LiveSearchForm
+          action={`/records/${bread.slug}`}
+          initialQuery={q}
+          placeholder={`Search ${bread.title.toLowerCase()}…`}
+          ariaLabel={`Search ${bread.title}`}
+        >
           {candidate ? <input type="hidden" name="candidate" value={candidate} /> : null}
           {exam ? <input type="hidden" name="exam" value={exam} /> : null}
           {agent ? <input type="hidden" name="agent" value={agent} /> : null}
-          <label className="listing-search">
-            <span className="sr-only">Search {bread.title}</span>
-            <Search className="listing-search-icon" />
-            <input
-              name="q"
-              defaultValue={q}
-              placeholder={`Search ${bread.title.toLowerCase()}…`}
-              className="listing-field"
-            />
-          </label>
           <label className="listing-select">
             <span className="sr-only">Rows per page</span>
             <select name="size" defaultValue={String(bread.pageSize)} className="listing-field" aria-label="Rows per page">
@@ -159,15 +155,12 @@ export function BreadTable({
               ))}
             </select>
           </label>
-          <button type="submit" className="listing-btn">
-            Search
-          </button>
           {filtered ? (
             <Link href={pageHref(bread.slug, 1, "", candidate, exam, agent, 10)} className="listing-clear">
               Clear all
             </Link>
           ) : null}
-        </form>
+        </LiveSearchForm>
       }
       footer={
         <ListingPager

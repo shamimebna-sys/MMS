@@ -385,6 +385,7 @@ const AGENT_CANDIDATE_ADD = new Set([
   "father_name", "mother_name", "gender", "dob", "bid", "nid", "passport_no", "passport_issue_date", "passport_expire_date",
   "nid_file_path", "passport_file_path", "cv_file_path", "present_address_house", "permanent_address_house",
   "full_photo_file_path", "half_photo_file_path", "basic_info_career", "basic_info_special", "other_skills", "agencier_id", "companier_id",
+  "applied_position_id", "applied_position_source",
   "remarks", "email", "secondary_email", "mobile", "secondary_mobile", "emergency_mobile",
 ]);
 
@@ -414,7 +415,7 @@ async function relatedChoices(
   const fancy = (label === "agent_details_info" || label === "teacher_info" || label === "candidate_details_info" || label === "group_info" || label === "sub_agent_details_info") && columns.has("code") && columns.has("name");
   const labelColumn = label && columns.has(label) ? label : ["name", "title", "display_name", "full_name", "code"].find((column) => columns.has(column));
   const labelSql = fancy
-    ? `trim(both ' ' FROM concat_ws(' ', CASE WHEN code IS NULL OR btrim(code::text) = '' THEN NULL ELSE '(' || code::text || ')' END, name::text))`
+    ? `trim(both ' ' FROM concat_ws(' ', CASE WHEN NULLIF(btrim(code::text), '') IS NULL THEN NULL ELSE '(' || btrim(code::text) || ')' END, NULLIF(btrim(name::text), '')))`
     : labelColumn
       ? `${quoteIdent(labelColumn)}::text`
       : "id::text";
@@ -423,7 +424,10 @@ async function relatedChoices(
     `SELECT id::text AS value, COALESCE(${labelSql}::text, id::text) AS label FROM ${quoteIdent(table)} ${where} ORDER BY 2 NULLS LAST LIMIT 500`,
     restrict ? [restrict.value] : [],
   );
-  const options = (rows.rows as FormChoice[]).map((row) => ({ value: row.value, label: row.label }));
+  const options = (rows.rows as FormChoice[]).map((row) => ({
+    value: row.value,
+    label: String(row.label ?? "").replace(/\s+null$/i, "").trim() || String(row.value),
+  }));
   if (selected && !options.some((option) => option.value === selected)) options.unshift({ value: selected, label: selected });
   return options;
 }
@@ -616,12 +620,29 @@ export async function loadBreadForm(slug: string, mode: "add" | "edit", id: numb
       let fieldReadOnly: boolean | undefined;
       let customOptions: FormChoice[] | undefined;
       if (viewer?.roleName === "Agent" && viewer.agentId != null) {
-        if (column === "agent_id") restrict = { column: "id", value: viewer.agentId };
-        else if (column === "sub_agent_id") restrict = { column: "agent_id", value: viewer.agentId };
+        if (column === "agent_id") {
+          restrict = { column: "id", value: viewer.agentId };
+          fieldReadOnly = true;
+          if (mode === "add" || !fieldValue) fieldValue = String(viewer.agentId);
+        } else if (column === "sub_agent_id") {
+          restrict = { column: "agent_id", value: viewer.agentId };
+        }
       }
       if (viewer?.roleName === "Sub Agent" && viewer.subAgentId != null) {
-        if (column === "sub_agent_id") restrict = { column: "id", value: viewer.subAgentId };
-        else if (column === "agent_id" && parentAgentId != null) restrict = { column: "id", value: parentAgentId };
+        if (column === "sub_agent_id") {
+          restrict = { column: "id", value: viewer.subAgentId };
+          fieldReadOnly = true;
+          if (mode === "add" || !fieldValue) fieldValue = String(viewer.subAgentId);
+        } else if (column === "agent_id" && parentAgentId != null) {
+          restrict = { column: "id", value: parentAgentId };
+          fieldReadOnly = true;
+          if (mode === "add" || !fieldValue) fieldValue = String(parentAgentId);
+        }
+      }
+      if (viewer?.roleName === "Company" && viewer.companierId != null && viewer.companierId > 0 && column === "companier_id") {
+        restrict = { column: "id", value: viewer.companierId };
+        fieldReadOnly = true;
+        if (mode === "add" || !fieldValue) fieldValue = String(viewer.companierId);
       }
       if (type.table === "candidates" && (viewer?.roleName === "Agency" || viewer?.roleName === "Agencier")) {
         if (column === "agent_id") {
@@ -698,19 +719,80 @@ export async function loadBreadForm(slug: string, mode: "add" | "edit", id: numb
       value: id == null ? "Company" : normalizeCompanyEntityType(current.owner_name),
     });
   }
-  if (type.table === "candidates" && columns.has("applied_position") && !fields.some((field) => field.name === "applied_position")) {
-    fields.push({
-      name: "applied_position",
-      label: "Applied Position",
-      input: "select",
-      required: false,
-      multiple: false,
-      options: [
-        { value: "Already Applied", label: "Already Applied (from Job Page)" },
-        { value: "Wants to Apply", label: "Wants to Apply for Job Position" },
-      ],
-      value: (current.applied_position ?? "").trim(),
-    });
+  if (type.table === "candidates" && (columns.has("applied_position_id") || columns.has("applied_position"))) {
+    const posRes = await pool.query<{ id: number; title: string | null }>(
+      `SELECT id, title
+       FROM positions
+       WHERE btrim(COALESCE(title, '')) <> ''
+         AND (status IS NULL OR btrim(status) <> 'I')
+       ORDER BY title ASC, id ASC`,
+    );
+    const positionChoices: FormChoice[] = posRes.rows.map((p) => ({
+      value: String(p.id),
+      label: (p.title ?? "").trim(),
+    }));
+    let selectedPosId = (current.applied_position_id ?? "").trim();
+    let appliedSource = (current.applied_position_source ?? "").trim();
+    let jobPageHint: string | undefined;
+
+    if (id != null) {
+      const regRes = await pool.query<{ job_id: string | null; job_name: string | null }>(
+        `SELECT al.metadata->>'jobId' AS job_id,
+                g.name AS job_name
+         FROM audit_logs al
+         LEFT JOIN class_groups g ON g.id::text = al.metadata->>'jobId'
+         WHERE al.entity_type = 'candidates'
+           AND al.entity_id = $1
+           AND al.action = 'register'
+           AND NULLIF(btrim(al.metadata->>'jobId'), '') IS NOT NULL
+         ORDER BY al.id DESC
+         LIMIT 1`,
+        [String(id)],
+      );
+      const regJobName = (regRes.rows[0]?.job_name ?? "").trim();
+      if (regRes.rows.length > 0 && !appliedSource) {
+        appliedSource = "job_page";
+      }
+      if (!selectedPosId) {
+        const matchText = ((current.applied_position ?? "").trim() || regJobName).toLowerCase();
+        if (matchText) {
+          const matched = positionChoices.find((opt) => opt.label.toLowerCase() === matchText);
+          if (matched) selectedPosId = matched.value;
+        }
+      }
+      if (appliedSource === "job_page") {
+        jobPageHint = regJobName
+          ? `Already applied from job page (${regJobName}).`
+          : "Already applied from job page.";
+      }
+    }
+
+    if (columns.has("applied_position_id") && !fields.some((field) => field.name === "applied_position_id")) {
+      fields.push({
+        name: "applied_position_id",
+        label: "Applied Position",
+        input: "select",
+        required: false,
+        multiple: false,
+        options: positionChoices,
+        value: selectedPosId,
+        hint: jobPageHint,
+      });
+    }
+    if (columns.has("applied_position_source") && !fields.some((field) => field.name === "applied_position_source")) {
+      fields.push({
+        name: "applied_position_source",
+        label: "Application Status",
+        input: "select",
+        required: false,
+        multiple: false,
+        options: [
+          { value: "desired", label: "Wants to Apply (from Add Candidate)" },
+          { value: "job_page", label: "Already Applied (from Job Page)" },
+        ],
+        value: appliedSource || (id == null ? "desired" : ""),
+      });
+    }
   }
   if (type.table === "companiers" && columns.has("contact_type") && !fields.some((field) => field.name === "contact_type")) {
     const entityType = id == null ? "Company" : normalizeCompanyEntityType(current.owner_name);
@@ -1134,6 +1216,35 @@ export async function saveBreadRecord(user: AccessUser, slug: string, id: number
   }
   if (id == null && type.table === "companiers" && columns.has("created_by_user_id")) {
     mergeColumnAssignment(assignments, "created_by_user_id", user.id, false);
+  }
+  if (type.table === "candidates" && columns.has("applied_position_id")) {
+    const posIdAssignment = assignments.find((item) => item.column === "applied_position_id");
+    const rawPosId = posIdAssignment?.value;
+    const numericPosId =
+      typeof rawPosId === "number" && Number.isInteger(rawPosId) && rawPosId > 0
+        ? rawPosId
+        : typeof rawPosId === "string" && /^[1-9]\d*$/.test(rawPosId.trim())
+          ? Number(rawPosId.trim())
+          : null;
+    if (posIdAssignment) posIdAssignment.value = numericPosId;
+    if (columns.has("applied_position")) {
+      if (numericPosId != null) {
+        const posRow = await pool.query<{ title: string | null }>(
+          `SELECT title FROM positions WHERE id = $1 LIMIT 1`,
+          [numericPosId],
+        );
+        const title = (posRow.rows[0]?.title ?? "").trim() || null;
+        mergeColumnAssignment(assignments, "applied_position", title, false);
+      } else if (posIdAssignment) {
+        mergeColumnAssignment(assignments, "applied_position", null, false);
+      }
+    }
+    if (columns.has("applied_position_source") && numericPosId != null) {
+      const srcAssignment = assignments.find((item) => item.column === "applied_position_source");
+      if (!srcAssignment || !srcAssignment.value) {
+        mergeColumnAssignment(assignments, "applied_position_source", "desired", false);
+      }
+    }
   }
   if (id == null && type.table === "sub_agent_payment_requests" && columns.has("status") && !assignments.some((item) => item.column === "status")) {
     assignments.push({ column: "status", value: SUB_AGENT_PAYMENT_STATUS_DEFAULT, relationship: false });

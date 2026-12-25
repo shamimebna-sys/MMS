@@ -38,6 +38,7 @@ yarn-error.log*
 # local data, legacy dumps, and generated client
 /data
 /docs/db.txt
+/docs/db2.txt
 /docs/*.sql
 /role-test-users.txt
 /.tools
