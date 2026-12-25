@@ -32,12 +32,91 @@ function splitRowCells(rawLine: string, expectedCols: number): string[] {
   return [...head, tail];
 }
 
+export type Db2TableRange = {
+  table: string;
+  start: number;
+  end: number;
+};
+
 /**
- * Streams and parses a phpMyAdmin Markdown-style dump (`docs/db2.txt`).
+ * Indexes byte ranges `[start, end)` of every `== Table structure for table ...` section
+ * so tables can be streamed in arbitrary topological order with minimal memory.
  */
-export async function parseDb2File(filePath: string, handlers: Db2ParseHandlers): Promise<Map<string, number>> {
+export async function indexDb2Tables(filePath: string): Promise<Map<string, Db2TableRange>> {
+  const ranges = new Map<string, Db2TableRange>();
+  const marker = Buffer.from("== Table structure for table ");
+  const fd = await fs.promises.open(filePath, "r");
+  const stat = await fd.stat();
+  const fileSize = stat.size;
+  const chunkSize = 4 * 1024 * 1024;
+  const overlap = 256;
+  const buf = Buffer.allocUnsafe(chunkSize + overlap);
+
+  let filePos = 0;
+  let carry = 0;
+  let prevTable: string | null = null;
+  let prevStart = 0;
+
+  try {
+    while (filePos < fileSize) {
+      const bytesRead = (await fd.read(buf, carry, chunkSize, filePos)).bytesRead;
+      if (bytesRead === 0) break;
+      const totalLen = carry + bytesRead;
+      const baseFileOffset = filePos - carry;
+      const searchLimit = filePos + bytesRead < fileSize ? totalLen - overlap : totalLen;
+
+      let idx = 0;
+      while (idx < searchLimit) {
+        const found = buf.indexOf(marker, idx);
+        if (found === -1 || found >= searchLimit) break;
+        const atLineStart = found === 0 || buf[found - 1] === 0x0a;
+        if (atLineStart) {
+          const lineEnd = buf.indexOf(0x0a, found);
+          const endPos = lineEnd === -1 ? totalLen : lineEnd;
+          const lineStr = buf.subarray(found, endPos).toString("utf8").replace(/\r$/, "");
+          const tableName = lineStr.slice(marker.length).trim();
+          const absStart = baseFileOffset + found;
+          if (prevTable !== null) {
+            ranges.set(prevTable, { table: prevTable, start: prevStart, end: absStart });
+          }
+          prevTable = tableName;
+          prevStart = absStart;
+        }
+        idx = found + marker.length;
+      }
+
+      filePos += bytesRead;
+      if (filePos < fileSize) {
+        const keep = Math.min(overlap, totalLen);
+        buf.copy(buf, 0, totalLen - keep, totalLen);
+        carry = keep;
+      } else {
+        carry = 0;
+      }
+    }
+    if (prevTable !== null) {
+      ranges.set(prevTable, { table: prevTable, start: prevStart, end: fileSize });
+    }
+  } finally {
+    await fd.close();
+  }
+
+  return ranges;
+}
+
+/**
+ * Streams and parses a phpMyAdmin Markdown-style dump (`docs/db2.txt`), or a byte slice `[start, end)`.
+ */
+export async function parseDb2File(
+  filePath: string,
+  handlers: Db2ParseHandlers,
+  range?: { start: number; end: number },
+): Promise<Map<string, number>> {
+  const stream = range
+    ? fs.createReadStream(filePath, { encoding: "utf8", start: range.start, end: Math.max(range.start, range.end - 1) })
+    : fs.createReadStream(filePath, { encoding: "utf8" });
   const rl = readline.createInterface({
-    input: fs.createReadStream(filePath, { encoding: "utf8" }),
+    input: stream,
     crlfDelay: Infinity,
   });
 

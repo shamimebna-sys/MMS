@@ -1,7 +1,7 @@
 import "dotenv/config";
 import path from "node:path";
 import { Client } from "pg";
-import { parseDb2File } from "../scripts/seed/parse-db2";
+import { indexDb2Tables, parseDb2File } from "../scripts/seed/parse-db2";
 
 type PgColMeta = {
   name: string;
@@ -149,18 +149,49 @@ async function main() {
     existingSnapshots.add(`${r.snapshot_name}:${r.source_id ?? ""}`);
   }
 
+  const fkRes = await client.query<{
+    child_table: string;
+    parent_table: string;
+    child_col: string;
+    parent_col: string;
+  }>(
+    `SELECT c.conrelid::regclass::text AS child_table,
+            c.confrelid::regclass::text AS parent_table,
+            a.attname AS child_col,
+            af.attname AS parent_col
+     FROM pg_constraint c
+     JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+     JOIN pg_attribute af ON af.attrelid = c.confrelid AND af.attnum = ANY(c.confkey)
+     WHERE c.contype = 'f'
+       AND c.connamespace = 'public'::regnamespace`,
+  );
+
+  const selfFkColsByTable = new Map<string, Set<string>>();
+  const parentsOf = new Map<string, Set<string>>();
+  const childrenOf = new Map<string, Set<string>>();
+  for (const fk of fkRes.rows) {
+    const child = fk.child_table.replace(/^public\./, "").replace(/^"|"$/g, "");
+    const parent = fk.parent_table.replace(/^public\./, "").replace(/^"|"$/g, "");
+    if (child === parent) {
+      let set = selfFkColsByTable.get(child);
+      if (!set) {
+        set = new Set();
+        selfFkColsByTable.set(child, set);
+      }
+      set.add(fk.child_col);
+      continue;
+    }
+    if (!parentsOf.has(child)) parentsOf.set(child, new Set());
+    parentsOf.get(child)!.add(parent);
+    if (!childrenOf.has(parent)) childrenOf.set(parent, new Set());
+    childrenOf.get(parent)!.add(child);
+  }
+
   let hasMigrationRun = false;
   const runId = "db2-seed-import";
 
-  let replicaMode = false;
-  try {
-    await client.query("SET session_replication_role = 'replica'");
-    replicaMode = true;
-  } catch {
-    console.warn("[seed] Could not set session_replication_role=replica; continuing in origin mode.");
-  }
-
   const sourceCounts = new Map<string, number>();
+  const deferredSelfFks: Array<{ table: string; col: string; rowId: unknown; val: unknown }> = [];
   const transformations: string[] = [
     "manpower_trainings.traininig_end_date -> training_end_date",
     "payments_backup_* / payments_bk / payment_requests_backup_* -> payment_snapshots (lossless JSON)",
@@ -242,98 +273,159 @@ async function main() {
   }
 
   try {
-    console.log(`[seed] Streaming ${dumpPath} into PostgreSQL...`);
-    await parseDb2File(dumpPath, {
-      onTableStart: async ({ table, columns }) => {
-        await flushDirectBatch();
-        await flushSnapshotBatch();
-        batchTable = "";
-        batchCols = [];
-        batchColIndexes = [];
+    console.log(`[seed] Indexing ${dumpPath} for topological (origin-mode) import...`);
+    const tableRanges = await indexDb2Tables(dumpPath);
+    const allDumpTables = [...tableRanges.keys()].sort((a, b) => a.localeCompare(b));
+    const inDump = new Set(allDumpTables);
 
-        if (!SNAPSHOT_TABLES.has(table) && table !== "migrations") {
-          const targetMap = pgSchema.get(table);
-          if (!targetMap) {
-            batchTable = "__quarantine__:" + table;
-            return;
-          }
-          const aliases = COLUMN_ALIASES[table] ?? {};
-          for (let i = 0; i < columns.length; i++) {
-            const mappedName = aliases[columns[i]!] ?? columns[i]!;
-            const meta = targetMap.get(mappedName);
-            if (!meta) {
-              throw new Error(`Column "${table}.${columns[i]}" (mapped: "${mappedName}") missing in PostgreSQL.`);
+    // Kahn's topological sort (parents before children)
+    const inDegree = new Map<string, number>();
+    for (const t of allDumpTables) {
+      const parents = [...(parentsOf.get(t) ?? [])].filter((p) => inDump.has(p));
+      inDegree.set(t, parents.length);
+    }
+    const queue = allDumpTables.filter((t) => (inDegree.get(t) ?? 0) === 0).sort((a, b) => a.localeCompare(b));
+    const orderedTables: string[] = [];
+    const visited = new Set<string>();
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      if (visited.has(current)) continue;
+      visited.add(current);
+      orderedTables.push(current);
+      for (const child of childrenOf.get(current) ?? []) {
+        if (!inDump.has(child) || visited.has(child)) continue;
+        const nextDeg = (inDegree.get(child) ?? 1) - 1;
+        inDegree.set(child, nextDeg);
+        if (nextDeg <= 0) {
+          queue.push(child);
+          queue.sort((a, b) => a.localeCompare(b));
+        }
+      }
+    }
+    for (const t of allDumpTables) {
+      if (!visited.has(t)) orderedTables.push(t);
+    }
+
+    console.log(`[seed] Streaming ${orderedTables.length} tables in parent-first order (origin mode)...`);
+    for (const targetTable of orderedTables) {
+      const range = tableRanges.get(targetTable);
+      if (!range) continue;
+      await parseDb2File(
+        dumpPath,
+        {
+          onTableStart: async ({ table, columns }) => {
+            await flushDirectBatch();
+            await flushSnapshotBatch();
+            batchTable = "";
+            batchCols = [];
+            batchColIndexes = [];
+
+            if (!SNAPSHOT_TABLES.has(table) && table !== "migrations") {
+              const targetMap = pgSchema.get(table);
+              if (!targetMap) {
+                batchTable = "__quarantine__:" + table;
+                return;
+              }
+              const aliases = COLUMN_ALIASES[table] ?? {};
+              for (let i = 0; i < columns.length; i++) {
+                const mappedName = aliases[columns[i]!] ?? columns[i]!;
+                const meta = targetMap.get(mappedName);
+                if (!meta) {
+                  throw new Error(`Column "${table}.${columns[i]}" (mapped: "${mappedName}") missing in PostgreSQL.`);
+                }
+                batchCols.push(meta);
+                batchColIndexes.push(i);
+              }
+              batchTable = table;
             }
-            batchCols.push(meta);
-            batchColIndexes.push(i);
-          }
-          batchTable = table;
-        }
-      },
-      onRow: async (table, columns, values) => {
-        sourceCounts.set(table, (sourceCounts.get(table) ?? 0) + 1);
+          },
+          onRow: async (table, columns, values) => {
+            sourceCounts.set(table, (sourceCounts.get(table) ?? 0) + 1);
 
-        if (batchTable === "__quarantine__:" + table) {
-          await ensureMigrationRun();
-          const obj = rowToObject(columns, values);
-          const srcRowId = obj.id ?? null;
-          await client.query(
-            `INSERT INTO migration_quarantine (run_id, source_table, source_pk, reason, row_data, created_at)
-             VALUES ($1, $2, $3, 'legacy_unmapped_table', $4::jsonb, NOW())`,
-            [runId, table, srcRowId, JSON.stringify(obj)],
-          );
-          return;
-        }
+            if (batchTable === "__quarantine__:" + table) {
+              await ensureMigrationRun();
+              const obj = rowToObject(columns, values);
+              const srcRowId = obj.id ?? null;
+              await client.query(
+                `INSERT INTO migration_quarantine (run_id, source_table, source_pk, reason, row_data, created_at)
+                 VALUES ($1, $2, $3, 'legacy_unmapped_table', $4::jsonb, NOW())`,
+                [runId, table, srcRowId, JSON.stringify(obj)],
+              );
+              return;
+            }
 
-        if (SNAPSHOT_TABLES.has(table)) {
-          const obj = rowToObject(columns, values);
-          const sourceId = obj.id && /^\d+$/.test(obj.id) ? Number(obj.id) : null;
-          const key = `${table}:${sourceId ?? ""}`;
-          if (existingSnapshots.has(key)) return;
-          existingSnapshots.add(key);
-          snapshotBatch.push({ name: table, sourceId, payload: JSON.stringify(obj) });
-          if (snapshotBatch.length >= 500) await flushSnapshotBatch();
-          return;
-        }
+            if (SNAPSHOT_TABLES.has(table)) {
+              const obj = rowToObject(columns, values);
+              const sourceId = obj.id && /^\d+$/.test(obj.id) ? Number(obj.id) : null;
+              const key = `${table}:${sourceId ?? ""}`;
+              if (existingSnapshots.has(key)) return;
+              existingSnapshots.add(key);
+              snapshotBatch.push({ name: table, sourceId, payload: JSON.stringify(obj) });
+              if (snapshotBatch.length >= 500) await flushSnapshotBatch();
+              return;
+            }
 
-        if (table === "migrations") {
-          if (!hasMigrationRun) {
-            await client.query(
-              `INSERT INTO migration_runs (id, source_file, source_sha256, status, started_at, finished_at)
-               VALUES ($1, 'docs/db2.txt', 'db2-seed-import', 'completed', NOW(), NOW())
-               ON CONFLICT (id) DO NOTHING`,
-              [runId],
-            );
-            hasMigrationRun = true;
-          }
-          const obj = rowToObject(columns, values);
-          const srcRowId = obj.id ?? null;
-          const existsRes = await client.query(
-            `SELECT 1 FROM migration_quarantine WHERE run_id = $1 AND source_table = 'migrations' AND source_pk = $2 LIMIT 1`,
-            [runId, srcRowId],
-          );
-          if (existsRes.rows.length === 0) {
-            await client.query(
-              `INSERT INTO migration_quarantine (run_id, source_table, source_pk, reason, row_data, created_at)
-               VALUES ($1, 'migrations', $2, 'legacy_laravel_migrations_table', $3::jsonb, NOW())`,
-              [runId, srcRowId, JSON.stringify(obj)],
-            );
-          }
-          return;
-        }
+            if (table === "migrations") {
+              if (!hasMigrationRun) {
+                await client.query(
+                  `INSERT INTO migration_runs (id, source_file, source_sha256, status, started_at, finished_at)
+                   VALUES ($1, 'docs/db2.txt', 'db2-seed-import', 'completed', NOW(), NOW())
+                   ON CONFLICT (id) DO NOTHING`,
+                  [runId],
+                );
+                hasMigrationRun = true;
+              }
+              const obj = rowToObject(columns, values);
+              const srcRowId = obj.id ?? null;
+              const existsRes = await client.query(
+                `SELECT 1 FROM migration_quarantine WHERE run_id = $1 AND source_table = 'migrations' AND source_pk = $2 LIMIT 1`,
+                [runId, srcRowId],
+              );
+              if (existsRes.rows.length === 0) {
+                await client.query(
+                  `INSERT INTO migration_quarantine (run_id, source_table, source_pk, reason, row_data, created_at)
+                   VALUES ($1, 'migrations', $2, 'legacy_laravel_migrations_table', $3::jsonb, NOW())`,
+                  [runId, srcRowId, JSON.stringify(obj)],
+                );
+              }
+              return;
+            }
 
-        const coercedRow = batchCols.map((meta, idx) => coercePgValue(values[batchColIndexes[idx]!] ?? null, meta));
-        batchRows.push(coercedRow);
-        const maxRowsPerBatch = Math.max(1, Math.min(1000, Math.floor(55000 / Math.max(1, batchCols.length))));
-        if (batchRows.length >= maxRowsPerBatch) {
-          await flushDirectBatch();
-        }
-      },
-      onTableEnd: async () => {
-        await flushDirectBatch();
-        await flushSnapshotBatch();
-      },
-    });
+            const selfFkCols = selfFkColsByTable.get(table);
+            const idColIdx = batchCols.findIndex((c) => c.name === "id");
+            const coercedRow = batchCols.map((meta, idx) => coercePgValue(values[batchColIndexes[idx]!] ?? null, meta));
+            if (selfFkCols && idColIdx >= 0) {
+              const rowIdVal = coercedRow[idColIdx];
+              for (let cIdx = 0; cIdx < batchCols.length; cIdx++) {
+                const colName = batchCols[cIdx]!.name;
+                if (selfFkCols.has(colName) && coercedRow[cIdx] != null) {
+                  deferredSelfFks.push({ table, col: colName, rowId: rowIdVal, val: coercedRow[cIdx] });
+                  coercedRow[cIdx] = null;
+                }
+              }
+            }
+            batchRows.push(coercedRow);
+            const maxRowsPerBatch = Math.max(1, Math.min(1000, Math.floor(55000 / Math.max(1, batchCols.length))));
+            if (batchRows.length >= maxRowsPerBatch) {
+              await flushDirectBatch();
+            }
+          },
+          onTableEnd: async () => {
+            await flushDirectBatch();
+            await flushSnapshotBatch();
+          },
+        },
+        range,
+      );
+    }
+
+    // Pass 2: Restore deferred self-referencing FKs
+    for (const item of deferredSelfFks) {
+      await client.query(
+        `UPDATE "${item.table}" SET "${item.col}" = $1 WHERE "id" = $2`,
+        [item.val, item.rowId],
+      );
+    }
 
     // Reset all serial / identity sequences to MAX(id)
     for (const [table, cols] of pgSchema.entries()) {
@@ -392,9 +484,6 @@ async function main() {
       for (const [k, v] of truncatedColumns.entries()) console.log(`  - ${k}: ${v} row(s)`);
     }
   } finally {
-    if (replicaMode) {
-      await client.query("SET session_replication_role = 'origin'").catch(() => undefined);
-    }
     await client.end();
   }
 }
